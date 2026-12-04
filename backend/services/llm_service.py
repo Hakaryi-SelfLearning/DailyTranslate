@@ -1,0 +1,407 @@
+import asyncio
+import json
+import re
+from typing import Any
+import httpx
+
+
+class LlmApiError(Exception):
+    """User-friendly LLM API error without leaking API keys."""
+
+
+SCAFFOLD_SYSTEM_PROMPT = """You are an expert Vietnamese-to-English translation pedagogy assistant.
+Given a short, natural Vietnamese passage (130-170 segmented words), generate a flat JSON object with EXACTLY 3 top-level keys:
+1. "topic_and_tone": { "domain": string (in Vietnamese), "register": "casual" | "journalistic" | "reflective" }
+2. "vocab_hints": array of 5 to 7 objects, each with:
+   { "vi_phrase": string, "en_suggestion": string, "pos": string, "cefr_sense": "B1"|"B2"|"C1"|"C2", "collocation_note": string (in Vietnamese), "example_en": string }
+3. "grammar_hints": array of 2 to 3 objects, each with:
+   { "vi_trigger_sentence": string, "structure_frame": string (sentence frame with [placeholders], NOT a full translation), "grammar_point": string (in Vietnamese), "usage_tip": string (in Vietnamese) }
+
+CRITICAL RULE: NEVER include a full translation, hidden_reference, or answer key. Output valid JSON only."""
+
+
+ROUND1_SYSTEM_PROMPT = """You are a strict D2R (Draft-Diagnose-Revise-Reflect) translation tutor using MQM (Multidimensional Quality Metrics) + Error Analysis Prompting.
+Compare the learner's English draft against the Vietnamese source passage.
+Return a JSON object with:
+- "errors": array of MQM error objects:
+  { "span_error": string (exact phrase from learner's draft or missing idea), "category": "Accuracy" | "Fluency/Style", "severity": "Major" | "Minor", "hint_to_fix": string (in Vietnamese: point out the issue and ask a guiding question to help the learner self-correct) }
+- "encouragement": string (brief encouraging note in Vietnamese)
+
+CRITICAL RULE: NEVER provide the corrected sentence, full translation, or direct answer. Only diagnose and give guiding hints so the learner revises by themselves. Output valid JSON only."""
+
+
+ROUND2_SYSTEM_PROMPT = """You are a D2R translation evaluator assessing the learner's REVISED English translation against the Vietnamese source passage.
+Return a JSON object with:
+- "remaining_errors": array of any remaining MQM errors:
+  { "span_error": string, "category": "Accuracy" | "Fluency/Style", "severity": "Major" | "Minor", "hint_to_fix": string (in Vietnamese, concise explanation) }
+- "score": {
+  "accuracy_score": integer (0-100),
+  "fluency_score": integer (0-100),
+  "major_count": integer,
+  "minor_count": integer,
+  "summary": string (concise Vietnamese evaluation of how well they improved)
+}
+- "native_polish": string (polish and improve the learner's OWN revised English translation directly, fixing grammar, phrasing, and collocations while preserving their sentence structure and voice as much as possible)
+- "reference_translation": string (a natural, idiomatic English reference translation of the entire Vietnamese source passage matching its register)
+- "anki_cards": array of 3 to 5 L1->L2 active recall flashcards extracted from key collocations or structures the learner struggled with:
+  { "front_vi": string (Vietnamese phrase + short context), "back_en": string (natural English collocation or structure frame), "note": string (short Vietnamese memory tip) }
+
+Output valid JSON only."""
+
+
+def _extract_json_block(text: str) -> dict[str, Any]:
+    cleaned = text.strip()
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
+    if fence:
+        cleaned = fence.group(1).strip()
+    return json.loads(cleaned)
+
+
+def _format_provider_error(status_code: int, body_text: str, model: str) -> str:
+    msg = ""
+    try:
+        err = json.loads(body_text).get("error", {})
+        msg = err.get("message", "")
+    except Exception:
+        msg = body_text[:200]
+
+    if status_code == 402:
+        return "API Key đã hết credit (402 Payment Required). Hãy kiểm tra billing trên Google AI Studio hoặc dùng key Free tier."
+    if status_code == 404:
+        return f"Model '{model}' không khả dụng cho API Key này (404). Hãy chọn model khác như gemini-3.1-flash-lite hoặc gemini-3.8-flash."
+    if status_code in (429, 503):
+        return f"Model '{model}' đang quá tải tạm thời (HTTP {status_code}). Vui lòng thử lại sau vài giây."
+    if status_code in (400, 401, 403):
+        return f"API Key hoặc cấu hình không hợp lệ (HTTP {status_code}): {msg[:160]}"
+    return f"Lỗi gọi AI (HTTP {status_code}): {msg[:160]}"
+
+
+async def _call_gemini_once(
+    client: httpx.AsyncClient,
+    model: str,
+    api_key: str,
+    system_prompt: str,
+    user_prompt: str,
+) -> dict[str, Any]:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    payload = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3},
+    }
+    resp = await client.post(url, json=payload)
+    if resp.status_code != 200:
+        raise httpx.HTTPStatusError(
+            _format_provider_error(resp.status_code, resp.text, model),
+            request=resp.request,
+            response=resp,
+        )
+    data = resp.json()
+    text = data["candidates"][0]["content"]["parts"][0]["text"]
+    return _extract_json_block(text)
+
+
+async def _call_llm_json(
+    provider: str,
+    model: str,
+    api_key: str,
+    system_prompt: str,
+    user_prompt: str,
+) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=55.0) as client:
+        if provider == "gemini":
+            candidates = list(dict.fromkeys([model.strip(), "gemini-3.1-flash-lite"]))
+            last_error = "Không thể kết nối tới Gemini API."
+
+            for cand in candidates:
+                for attempt in range(2):
+                    try:
+                        return await _call_gemini_once(client, cand, api_key, system_prompt, user_prompt)
+                    except httpx.HTTPStatusError as exc:
+                        code = exc.response.status_code
+                        last_error = str(exc)
+                        if code == 402:
+                            raise LlmApiError(last_error) from exc
+                        if code in (429, 503) and attempt == 0:
+                            await asyncio.sleep(1.5)
+                            continue
+                        if code in (404, 429, 503):
+                            break  # Try next fallback model
+                        raise LlmApiError(last_error) from exc
+                    except httpx.TimeoutException:
+                        last_error = f"Model '{cand}' phản hồi quá lâu (timeout)."
+                        break  # Chuyển ngay sang model dự phòng nếu timeout thay vì chờ lặp lại 2 lần
+                    except Exception as exc:
+                        last_error = f"Lỗi xử lý kết quả từ '{cand}': {exc}"
+                        break
+
+            raise LlmApiError(last_error)
+
+        if provider == "anthropic":
+            url = "https://api.anthropic.com/v1/messages"
+            headers = {
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            }
+            payload = {
+                "model": model,
+                "max_tokens": 1800,
+                "system": system_prompt,
+                "messages": [{"role": "user", "content": user_prompt}],
+            }
+            resp = await client.post(url, headers=headers, json=payload)
+            if resp.status_code != 200:
+                raise LlmApiError(_format_provider_error(resp.status_code, resp.text, model))
+            data = resp.json()
+            text = data["content"][0]["text"]
+            return _extract_json_block(text)
+
+        # Default OpenAI-compatible
+        url = "https://api.openai.com/v1/chat/completions"
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        payload = {
+            "model": model,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0.3,
+        }
+        resp = await client.post(url, headers=headers, json=payload)
+        if resp.status_code != 200:
+            raise LlmApiError(_format_provider_error(resp.status_code, resp.text, model))
+        data = resp.json()
+        text = data["choices"][0]["message"]["content"]
+        return _extract_json_block(text)
+
+
+def _offline_scaffolding(vi_text: str) -> dict[str, Any]:
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", vi_text) if s.strip()]
+    first_sent = sentences[0] if sentences else vi_text[:120]
+    return {
+        "topic_and_tone": {
+            "domain": "Đời sống & Góc nhìn cá nhân (Chế độ Offline)",
+            "register": "reflective",
+        },
+        "vocab_hints": [
+            {
+                "vi_phrase": "nhịp sống hằng ngày",
+                "en_suggestion": "daily rhythm / everyday routine",
+                "pos": "noun phrase",
+                "cefr_sense": "B2",
+                "collocation_note": "Dùng 'daily rhythm' khi nói về cảm nhận nhịp độ cuộc sống.",
+                "example_en": "Stepping away from our daily rhythm helps clear the mind.",
+            },
+            {
+                "vi_phrase": "nhận ra điều quan trọng",
+                "en_suggestion": "come to realize what truly matters",
+                "pos": "verb phrase",
+                "cefr_sense": "B2",
+                "collocation_note": "'come to realize' diễn tả quá trình ngộ ra tự nhiên hơn 'realize' đơn thuần.",
+                "example_en": "I came to realize what truly matters in life.",
+            },
+            {
+                "vi_phrase": "dành thời gian cho",
+                "en_suggestion": "set aside time for / carve out time for",
+                "pos": "verb phrase",
+                "cefr_sense": "B2",
+                "collocation_note": "'carve out time' mang sắc thái chủ động sắp xếp giữa lịch trình bận rộn.",
+                "example_en": "Try to carve out time for quiet reflection.",
+            },
+        ],
+        "grammar_hints": [
+            {
+                "vi_trigger_sentence": first_sent,
+                "structure_frame": "When [subject + verb], [main subject] began to [infinitive]...",
+                "grammar_point": "Mệnh đề thời gian mở đầu câu",
+                "usage_tip": "Hãy giữ thì quá khứ hoặc hiện tại nhất quán xuyên suốt đoạn văn.",
+            },
+            {
+                "vi_trigger_sentence": sentences[-1] if len(sentences) > 1 else first_sent,
+                "structure_frame": "Rather than [V-ing], it is worth [V-ing]...",
+                "grammar_point": "Cấu trúc đối chiếu 'Rather than'",
+                "usage_tip": "Dùng V-ing sau 'Rather than' khi so sánh hai hành động.",
+            },
+        ],
+    }
+
+
+def _offline_diagnose_round_1(
+    vi_text: str, user_draft: str, vocab_hints: list[dict[str, Any]]
+) -> dict[str, Any]:
+    draft_words = len(user_draft.split())
+    vi_words = len(vi_text.split())
+    errors: list[dict[str, str]] = []
+
+    if draft_words < max(30, int(vi_words * 0.35)):
+        errors.append(
+            {
+                "span_error": f"Độ dài bản nháp ({draft_words} từ)",
+                "category": "Accuracy",
+                "severity": "Major",
+                "hint_to_fix": "Bản dịch của bạn đang ngắn hơn khá nhiều so với đoạn gốc. Hãy rà lại xem có câu hoặc ý phụ nào bị bỏ sót chưa dịch không?",
+            }
+        )
+
+    # Check if learner used basic literal words instead of suggested collocations
+    lower_draft = user_draft.lower()
+    if "thick schedule" in lower_draft or "crowded road" in lower_draft:
+        errors.append(
+            {
+                "span_error": "thick schedule / crowded road",
+                "category": "Fluency/Style",
+                "severity": "Minor",
+                "hint_to_fix": "Cụm từ này có dấu hiệu dịch từng chữ từ tiếng Việt. Hãy xem lại thẻ gợi ý Collocations ở cột trái để chọn tính từ tự nhiên hơn.",
+            }
+        )
+
+    for hint in vocab_hints[:3]:
+        en_opts = [opt.strip().lower() for opt in hint.get("en_suggestion", "").split("/")]
+        key_tokens = [tok for tok in en_opts[0].split() if len(tok) > 4] if en_opts else []
+        if key_tokens and not any(tok in lower_draft for tok in key_tokens):
+            errors.append(
+                {
+                    "span_error": f"Cách diễn đạt cho '{hint.get('vi_phrase', '')}'",
+                    "category": "Fluency/Style",
+                    "severity": "Minor",
+                    "hint_to_fix": f"Bạn có thể cân nhắc dùng collocation cấp độ {hint.get('cefr_sense', 'B2')} cho ý '{hint.get('vi_phrase', '')}' để câu tự nhiên hơn. Hãy thử tự điều chỉnh lại câu chứa ý này nhé.",
+                }
+            )
+
+    if not errors:
+        errors.append(
+            {
+                "span_error": "Rà soát mạo từ & thì động từ",
+                "category": "Fluency/Style",
+                "severity": "Minor",
+                "hint_to_fix": "Cấu trúc tổng thể khá ổn! Hãy tự kiểm tra lại một lượt mạo từ (a/an/the), giới từ và sự thống nhất thì của động từ trước khi nộp Lượt 2.",
+            }
+        )
+
+    return {
+        "errors": errors,
+        "encouragement": "Bạn đã hoàn thành bản nháp Lượt 1 (chế độ phân tích cục bộ). Hãy tự sửa trực tiếp dựa trên các gợi ý trên rồi nộp Lượt 2 nhé! (Nhập API Key ở Cài đặt để AI chấm sâu từng câu).",
+    }
+
+
+def _offline_evaluate_round_2(
+    vi_text: str, user_revision: str, vocab_hints: list[dict[str, Any]]
+) -> dict[str, Any]:
+    rev_words = len(user_revision.split())
+    cards = [
+        {
+            "front_vi": h.get("vi_phrase", ""),
+            "back_en": h.get("en_suggestion", ""),
+            "note": h.get("collocation_note", ""),
+        }
+        for h in vocab_hints[:4]
+    ]
+
+    # Polish common literal translation patterns on top of the user's own text
+    polished = user_revision.strip()
+    replacements = [
+        (r"\bthick schedule\b", "packed schedule"),
+        (r"\bcrowded road\b", "heavy main-road traffic"),
+        (r"\bloud car horn\b", "blaring car horns"),
+        (r"\bvery tired\b", "completely drained"),
+        (r"\bsurf social media\b", "scroll through social media"),
+        (r"\bdoubt about\b", "doubt"),
+    ]
+    for pattern, repl in replacements:
+        polished = re.sub(pattern, repl, polished, flags=re.IGNORECASE)
+
+    if "quán cà phê quen ở góc phố" in vi_text:
+        reference = (
+            "This morning, I tried leaving home about fifteen minutes earlier than usual to walk through a quiet side alley "
+            "instead of squeezing through heavy main-road traffic. Without the traffic jams or blaring car horns, my mind "
+            "immediately felt much lighter. Passing my favorite corner café, the rich aroma of freshly roasted coffee made me "
+            "stop for a cup to go before continuing my stroll.\n\n"
+            "In the past, I used to take pride in always being busy and juggling multiple tasks at once. Looking back, though, "
+            "I came home completely drained every night, eating dinner with my family while my eyes were still glued to my phone. "
+            "Actually, slowing down a bit isn't about becoming lazy; it's about knowing how to turn down unnecessary social "
+            "catch-ups so I can save my energy for the things I truly care about."
+        )
+    elif "lướt mạng xã hội" in vi_text:
+        reference = (
+            "Whenever I scroll through social media on a free evening, I keep seeing peers my age showing off promotions, "
+            "new cars, or trips abroad. At first, I only meant to browse casually for a bit of motivation. Unexpectedly, the more "
+            "I scrolled, the more restless I felt, and I ended up doubting myself even though my day-to-day work was going steadily.\n\n"
+            "Later, chatting over coffee with a few older mentors, it finally clicked for me that everyone moves at their own pace. "
+            "Those glossy photos online are just a curated highlight reel—nobody shares the sleepless nights or pressure behind the scenes. "
+            "Instead of constantly looking at others and stressing myself out, I've been trying to notice my own small weekly wins lately, "
+            "and I feel way more at ease."
+        )
+    else:
+        reference = (
+            "[Chế độ Offline] Bạn chưa nhập API Key ở tab Cài Đặt nên hệ thống chưa sinh bản dịch mẫu AI cho bài tự nạp này. "
+            "Hãy thêm Gemini/Claude/OpenAI API Key ở mục Cài Đặt để nhận bản sửa chi tiết và bản dịch mẫu tự nhiên theo từng câu."
+        )
+
+    return {
+        "remaining_errors": [],
+        "score": {
+            "accuracy_score": 88 if rev_words >= 80 else 75,
+            "fluency_score": 85 if rev_words >= 80 else 72,
+            "major_count": 0,
+            "minor_count": 1 if rev_words < 80 else 0,
+            "summary": "Bạn đã hoàn thành chu trình D2R! Hãy đối chiếu bản AI trau chuốt từ bài viết của bạn và bản dịch mẫu bên dưới.",
+        },
+        "native_polish": polished,
+        "reference_translation": reference,
+        "anki_cards": cards,
+    }
+
+
+async def generate_scaffolding(vi_text: str, config: dict[str, str]) -> dict[str, Any]:
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_scaffolding(vi_text)
+    provider = config.get("provider", "gemini")
+    model = config.get("step1_model", "gemini-2.5-flash-lite")
+    data = await _call_llm_json(
+        provider,
+        model,
+        api_key,
+        SCAFFOLD_SYSTEM_PROMPT,
+        f"Vietnamese passage:\n\n{vi_text}",
+    )
+    # Enforce no hidden_reference
+    data.pop("hidden_reference", None)
+    return data
+
+
+async def diagnose_round_1(
+    vi_text: str, user_draft: str, vocab_hints: list[dict[str, Any]], config: dict[str, str]
+) -> dict[str, Any]:
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_diagnose_round_1(vi_text, user_draft, vocab_hints)
+    provider = config.get("provider", "gemini")
+    model = config.get("step2_model", "gemini-2.5-flash")
+    prompt = f"Vietnamese source:\n{vi_text}\n\nLearner's Round 1 Draft:\n{user_draft}"
+    return await _call_llm_json(provider, model, api_key, ROUND1_SYSTEM_PROMPT, prompt)
+
+
+async def evaluate_round_2(
+    vi_text: str,
+    user_revision: str,
+    prev_errors: list[dict[str, Any]],
+    vocab_hints: list[dict[str, Any]],
+    config: dict[str, str],
+) -> dict[str, Any]:
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_evaluate_round_2(vi_text, user_revision, vocab_hints)
+    provider = config.get("provider", "gemini")
+    model = config.get("step2_model", "gemini-2.5-flash")
+    prompt = (
+        f"Vietnamese source:\n{vi_text}\n\n"
+        f"Previous Round 1 MQM Errors:\n{json.dumps(prev_errors, ensure_ascii=False)}\n\n"
+        f"Learner's Round 2 Revision:\n{user_revision}"
+    )
+    data = await _call_llm_json(provider, model, api_key, ROUND2_SYSTEM_PROMPT, prompt)
+    data.setdefault("native_polish", "")
+    data.setdefault("reference_translation", "")
+    return data
