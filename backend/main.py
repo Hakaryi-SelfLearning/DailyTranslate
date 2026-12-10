@@ -7,8 +7,15 @@ from pydantic import BaseModel
 
 from database import get_connection, init_db, seed_sample_data
 from services.anki_service import check_anki_connection, sync_cards_to_anki
-from services.llm_service import LlmApiError, diagnose_round_1, evaluate_round_2, generate_scaffolding
+from services.llm_service import (
+    LlmApiError,
+    diagnose_round_1,
+    evaluate_round_2,
+    generate_scaffolding,
+    group_flashcards_by_topic,
+)
 from services.rss_service import fetch_rss_articles
+from services.supabase_service import push_decks_to_supabase, test_supabase_connection
 from services.vietnamese_chunker import chunk_paragraphs, clean_html_to_paragraphs
 
 app = FastAPI(title="DailyTranslate Local API", version="1.1.0")
@@ -232,6 +239,7 @@ class DraftRequest(BaseModel):
 
 class AnkiSyncRequest(BaseModel):
     card_ids: list[int] | None = None
+    lesson_id: int | None = None
 
 
 class SettingsUpdate(BaseModel):
@@ -241,6 +249,8 @@ class SettingsUpdate(BaseModel):
     api_key: str
     anki_url: str
     anki_deck: str
+    supabase_url: str = ""
+    supabase_key: str = ""
 
 
 @app.get("/api/health")
@@ -693,11 +703,39 @@ def list_flashcards() -> list[dict[str, Any]]:
 
 @app.post("/api/flashcards")
 def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
+    front_vi = payload.front_vi.strip()
+    back_en = payload.back_en.strip()
+    note = payload.note.strip()
+    if not front_vi or not back_en:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập đầy đủ từ vựng và nghĩa.")
+
     conn = get_connection()
     try:
         row = conn.execute("SELECT id FROM lessons WHERE id = ?", (payload.lesson_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
+
+        existing = conn.execute(
+            """
+            SELECT * FROM flashcards
+            WHERE LOWER(TRIM(back_en)) = LOWER(?)
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (back_en,),
+        ).fetchone()
+        if existing:
+            return {
+                "id": existing["id"],
+                "lesson_id": existing["lesson_id"],
+                "front_vi": existing["front_vi"],
+                "back_en": existing["back_en"],
+                "note": existing["note"],
+                "anki_synced": bool(existing["anki_synced"]),
+                "created_at": existing["created_at"],
+                "already_exists": True,
+            }
+
         now = datetime.now(timezone.utc).isoformat()
         cur = conn.execute(
             """
@@ -706,9 +744,9 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
             """,
             (
                 payload.lesson_id,
-                payload.front_vi.strip(),
-                payload.back_en.strip(),
-                payload.note.strip(),
+                front_vi,
+                back_en,
+                note,
                 now,
             ),
         )
@@ -716,12 +754,24 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
         return {
             "id": cur.lastrowid,
             "lesson_id": payload.lesson_id,
-            "front_vi": payload.front_vi.strip(),
-            "back_en": payload.back_en.strip(),
-            "note": payload.note.strip(),
+            "front_vi": front_vi,
+            "back_en": back_en,
+            "note": note,
             "anki_synced": False,
             "created_at": now,
+            "already_exists": False,
         }
+    finally:
+        conn.close()
+
+
+@app.delete("/api/flashcards")
+def delete_all_flashcards() -> dict[str, int]:
+    conn = get_connection()
+    try:
+        cur = conn.execute("DELETE FROM flashcards")
+        conn.commit()
+        return {"deleted_count": cur.rowcount or 0}
     finally:
         conn.close()
 
@@ -809,6 +859,175 @@ def checkin_streak(payload: StreakCheckinRequest | None = None) -> dict[str, Any
         raise HTTPException(status_code=400, detail="Định dạng ngày không hợp lệ (cần YYYY-MM-DD).")
     finally:
         conn.close()
+
+
+@app.get("/api/supabase/status")
+async def supabase_status() -> dict[str, Any]:
+    conn = get_connection()
+    try:
+        cfg = _get_settings_dict(conn)
+    finally:
+        conn.close()
+    return await test_supabase_connection(cfg.get("supabase_url", ""), cfg.get("supabase_key", ""))
+
+
+@app.post("/api/flashcards/sync-supabase")
+async def sync_flashcards_supabase(payload: AnkiSyncRequest) -> dict[str, Any]:
+    conn = get_connection()
+    try:
+        cfg = _get_settings_dict(conn)
+        if payload.card_ids:
+            placeholders = ",".join("?" for _ in payload.card_ids)
+            rows = conn.execute(
+                f"""
+                SELECT f.*, l.topic_domain, a.title AS lesson_title
+                FROM flashcards f
+                JOIN lessons l ON l.id = f.lesson_id
+                JOIN articles a ON a.id = l.article_id
+                WHERE f.id IN ({placeholders})
+                ORDER BY f.id DESC
+                """,
+                payload.card_ids,
+            ).fetchall()
+        else:
+            target_lesson_id = payload.lesson_id
+            if target_lesson_id is None:
+                latest_row = conn.execute(
+                    "SELECT lesson_id FROM flashcards ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+                target_lesson_id = latest_row["lesson_id"] if latest_row else None
+
+            if target_lesson_id is not None:
+                rows = conn.execute(
+                    """
+                    SELECT f.*, l.topic_domain, a.title AS lesson_title
+                    FROM flashcards f
+                    JOIN lessons l ON l.id = f.lesson_id
+                    JOIN articles a ON a.id = l.article_id
+                    WHERE f.lesson_id = ?
+                    ORDER BY f.id DESC
+                    """,
+                    (target_lesson_id,),
+                ).fetchall()
+            else:
+                rows = []
+
+        if not rows:
+            return {
+                "decks": [],
+                "decks_count": 0,
+                "cards_count": 0,
+                "supabase_synced": False,
+                "message": "Kho từ vựng hiện chưa có thẻ nào.",
+            }
+
+        # Collect ALL revised English sentences per lesson (Sentence Focus Mode stores 1 sentence per attempt)
+        lesson_ids = list({r["lesson_id"] for r in rows})
+        revised_by_lesson: dict[int, list[str]] = {}
+        if lesson_ids:
+            import re as _re
+
+            ph = ",".join("?" for _ in lesson_ids)
+            att_rows = conn.execute(
+                f"""
+                SELECT lesson_id, native_polish, reference_translation, user_translation
+                FROM attempts
+                WHERE lesson_id IN ({ph})
+                ORDER BY round DESC, id DESC
+                """,
+                lesson_ids,
+            ).fetchall()
+            for att in att_rows:
+                lid = att["lesson_id"]
+                bucket = revised_by_lesson.setdefault(lid, [])
+                for raw_field in (
+                    att["native_polish"],
+                    att["reference_translation"],
+                    att["user_translation"],
+                ):
+                    text = (raw_field or "").strip()
+                    if not text:
+                        continue
+                    for sent in _re.split(r"(?<=[.!?])\s+|\n+", text):
+                        s = sent.strip()
+                        if s and s not in bucket:
+                            bucket.append(s)
+
+        def _pick_matching_sentence(lid: int, back_en: str) -> str:
+            sents = revised_by_lesson.get(lid, [])
+            needle = back_en.strip().lower()
+            if not needle:
+                return ""
+            for s in sents:
+                if needle in s.lower():
+                    return s
+            return ""
+
+        items = [
+            {
+                "id": r["id"],
+                "front_vi": r["front_vi"],
+                "back_en": r["back_en"],
+                "note": r["note"],
+                "lesson_title": r["lesson_title"],
+                "topic_domain": r["topic_domain"],
+                "revised_sentence": _pick_matching_sentence(r["lesson_id"], r["back_en"]),
+                "lesson_revised_sentences": revised_by_lesson.get(r["lesson_id"], [])[:15],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+    try:
+        grouped = await group_flashcards_by_topic(items, cfg)
+    except LlmApiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    decks = grouped.get("decks", [])
+    total_cards = sum(len(d.get("cards", [])) for d in decks)
+
+    synced_card_ids = [item["id"] for item in items]
+
+    supa_url = cfg.get("supabase_url", "").strip()
+    supa_key = cfg.get("supabase_key", "").strip()
+    supabase_synced = False
+    deleted_count = 0
+    message = f"Đã gom {total_cards} thẻ thành {len(decks)} chủ đề!"
+
+    if supa_url and supa_key:
+        try:
+            res = await push_decks_to_supabase(supa_url, supa_key, decks)
+            supabase_synced = True
+            if synced_card_ids:
+                del_conn = get_connection()
+                try:
+                    del_ph = ",".join("?" for _ in synced_card_ids)
+                    cur = del_conn.execute(
+                        f"DELETE FROM flashcards WHERE id IN ({del_ph})",
+                        synced_card_ids,
+                    )
+                    del_conn.commit()
+                    deleted_count = cur.rowcount or len(synced_card_ids)
+                finally:
+                    del_conn.close()
+            message = (
+                f"Đã gom {res['cards_synced']} thẻ vào {res['decks_synced']} chủ đề, "
+                f"đồng bộ lên Supabase và xóa {deleted_count} thẻ khỏi kho ôn tập!"
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+    else:
+        message += " (Chưa cấu hình Supabase nên chỉ xem trước trên web — hãy nhập Supabase URL & Key trong Cài đặt để đồng bộ sang điện thoại.)"
+
+    return {
+        "decks": decks,
+        "decks_count": len(decks),
+        "cards_count": total_cards,
+        "supabase_synced": supabase_synced,
+        "deleted_count": deleted_count,
+        "message": message,
+    }
 
 
 @app.get("/api/analytics")

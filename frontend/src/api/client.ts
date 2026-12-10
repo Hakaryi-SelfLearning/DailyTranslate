@@ -92,11 +92,21 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   deleteFlashcard: (id: number) => request<{ deleted: boolean }>(`/flashcards/${id}`, { method: "DELETE" }),
+  deleteAllFlashcards: () => request<{ deleted_count: number }>("/flashcards", { method: "DELETE" }),
   ankiStatus: () => request<{ connected: boolean; version?: number; error?: string }>("/anki/status"),
   ankiSync: (card_ids?: number[]) =>
     request<{ synced_count: number; duplicate_count?: number; message?: string }>("/anki/sync", {
       method: "POST",
       body: JSON.stringify({ card_ids: card_ids ?? null }),
+    }),
+  supabaseStatus: () => request<{ connected: boolean; error?: string }>("/supabase/status"),
+  syncFlashcardsToSupabase: (card_ids?: number[], lesson_id?: number | null) =>
+    request<import("../types").TopicSyncResponse>("/flashcards/sync-supabase", {
+      method: "POST",
+      body: JSON.stringify({
+        card_ids: card_ids ?? null,
+        lesson_id: lesson_id ?? null,
+      }),
     }),
 
   getSettings: () => request<AppSettings>("/settings"),

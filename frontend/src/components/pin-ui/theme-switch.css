@@ -1,0 +1,310 @@
+/* ===========================================================================
+   Theme Switch — DailyTranslate adapted Pin UI component (no Web Audio).
+   =========================================================================== */
+
+.pts-compact {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pts-compact[data-theme="light"],
+.pts[data-theme="light"],
+.pts [data-theme="light"] {
+  --pts-bg: var(--color-bg, #fffbf5);
+  --pts-btn: var(--color-surface-warm, #fff7ed);
+  --pts-btn-hover: var(--color-primary-soft, #ffedd5);
+  --pts-btn-border: var(--color-primary-border, #fdba74);
+  --pts-icon: var(--color-primary-hover, #c2410c);
+  --pts-focus: var(--color-primary, #ea580c);
+  --pts-seg-bg: var(--color-surface-warm, #fff7ed);
+  --pts-seg-thumb: var(--color-surface, #ffffff);
+  --pts-seg-shadow: 0 1px 3px rgba(234, 88, 12, 0.12), 0 0 0 1px rgba(253, 186, 116, 0.4);
+  --pts-seg-text: var(--color-text-muted, #4b5563);
+  --pts-seg-text-active: var(--color-primary-hover, #c2410c);
+  --pts-moon-o: 1;
+  --pts-moon-t: none;
+  --pts-sun-o: 0;
+  --pts-sun-t: rotate(90deg) scale(0.6);
+  color-scheme: light;
+}
+
+.pts-compact[data-theme="dark"],
+.pts[data-theme="dark"],
+.pts [data-theme="dark"] {
+  --pts-bg: #141210;
+  --pts-btn: #26211d;
+  --pts-btn-hover: #332d28;
+  --pts-btn-border: rgba(251, 146, 60, 0.35);
+  --pts-icon: #fbbf24;
+  --pts-focus: #fb923c;
+  --pts-seg-bg: #1e1b18;
+  --pts-seg-thumb: #2b2419;
+  --pts-seg-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(251, 146, 60, 0.25);
+  --pts-seg-text: #a8a29e;
+  --pts-seg-text-active: #fb923c;
+  --pts-moon-o: 0;
+  --pts-moon-t: rotate(-90deg) scale(0.6);
+  --pts-sun-o: 1;
+  --pts-sun-t: none;
+  color-scheme: dark;
+}
+
+.pts {
+  --pts-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  position: relative;
+  width: 100%;
+  height: 260px;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--radius-lg, 16px);
+  border: 1px solid var(--pts-btn-border);
+  background: var(--pts-bg);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pts *,
+.pts *::before,
+.pts *::after,
+.pts-compact *,
+.pts-compact *::before,
+.pts-compact *::after {
+  box-sizing: border-box;
+}
+
+.pts__stage {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+}
+
+.pts__toggle {
+  --pts-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--pts-btn-border);
+  border-radius: 12px;
+  background: var(--pts-btn);
+  color: var(--pts-icon);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.pts-compact--sm .pts__toggle--compact {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill, 999px);
+}
+
+.pts-compact--md .pts__toggle--compact {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.pts__compactRipple {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1.5px solid var(--pts-icon);
+  pointer-events: none;
+}
+
+.pts__toggle:focus-visible {
+  outline: 2px solid var(--pts-focus);
+  outline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pts__toggle:hover {
+    background: var(--pts-btn-hover);
+  }
+}
+
+.pts__icon {
+  display: block;
+  grid-area: 1 / 1;
+  transition:
+    transform 450ms var(--pts-ease-out),
+    opacity 220ms var(--pts-ease-out);
+}
+
+.pts__icon--moon {
+  opacity: var(--pts-moon-o);
+  transform: var(--pts-moon-t);
+}
+
+.pts__icon--sun {
+  opacity: var(--pts-sun-o);
+  transform: var(--pts-sun-t);
+}
+
+.pts__effects {
+  --pts-seg-w: 76px;
+
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  display: flex;
+  margin: 0;
+  padding: 3px;
+  min-inline-size: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--pts-seg-bg);
+  font: 600 13px/1 var(--font-sans, system-ui, sans-serif);
+  translate: -50% 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pts__thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: var(--pts-seg-w);
+  height: calc(100% - 6px);
+  border-radius: 7px;
+  background: var(--pts-seg-thumb);
+  box-shadow: var(--pts-seg-shadow);
+  transition: transform 220ms var(--pts-ease-out);
+}
+
+.pts[data-effect="rain"] .pts__thumb {
+  transform: translateX(100%);
+}
+
+.pts[data-effect="diwali"] .pts__thumb {
+  transform: translateX(200%);
+}
+
+.pts__option {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--pts-seg-w);
+  height: 28px;
+  border-radius: 7px;
+  color: var(--pts-seg-text);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 150ms ease;
+}
+
+.pts__option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pts__option:has(input:checked) {
+  color: var(--pts-seg-text-active);
+}
+
+.pts__option:has(input:focus-visible) {
+  outline: 2px solid var(--pts-focus);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pts__option:hover {
+    color: var(--pts-seg-text-active);
+  }
+}
+
+.pts.is-switching .pts__toggle,
+.pts.is-switching .pts__option,
+.pts.is-switching .pts__thumb {
+  transition: none;
+}
+
+.pts__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.pts__flood,
+.pts__layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.pts__layer {
+  display: block;
+}
+
+.pts__fx {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pts__fx .pts__layer {
+  z-index: auto;
+}
+
+.pts__drop {
+  position: absolute;
+  width: 22px;
+  height: 30px;
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+
+.pts__drop svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.pts__ripple {
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pts__icon {
+    transform: none !important;
+    transition: opacity 200ms ease;
+  }
+
+  .pts__toggle,
+  .pts__thumb,
+  .pts__option {
+    transition: none;
+  }
+}

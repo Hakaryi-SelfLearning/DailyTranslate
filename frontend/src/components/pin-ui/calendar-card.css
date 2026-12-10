@@ -1,0 +1,504 @@
+/* ===========================================================================
+   Calendar Card — DailyTranslate adapted Pin UI component.
+   =========================================================================== */
+
+.pcal {
+  --pcal-shell: var(--color-surface-warm, #fff7ed);
+  --pcal-shell-edge: var(--color-primary-border, #fdba74);
+  --pcal-card: var(--color-surface, #ffffff);
+  --pcal-card-edge: var(--color-border, #e5e7eb);
+  --pcal-ink: var(--color-text, #27272a);
+  --pcal-quiet: var(--color-text-muted, #4b5563);
+  --pcal-accent: var(--color-primary, #ea580c);
+  --pcal-accent-ink: #ffffff;
+  --pcal-studied-bg: var(--color-yellow-soft, #fef3c7);
+  --pcal-studied-border: var(--color-yellow-border, #f59e0b);
+  --pcal-studied-ink: var(--color-primary-hover, #c2410c);
+  --pcal-track: var(--color-primary-soft, #ffedd5);
+  --pcal-hover: rgba(234, 88, 12, 0.08);
+  --pcal-icon: var(--color-surface-warm, #fff7ed);
+  --pcal-icon-edge: var(--color-primary-border, #fdba74);
+  --pcal-dot: var(--color-border-strong, #9ca3af);
+  --pcal-shadow: var(--shadow-md, 0 6px 20px rgba(234, 88, 12, 0.09));
+
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  color: var(--pcal-ink);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root[data-theme="dark"] .pcal,
+.pcal[data-theme="dark"] {
+  --pcal-shell: var(--color-surface-warm, #26211d);
+  --pcal-shell-edge: var(--color-border, #332d28);
+  --pcal-card: var(--color-surface, #1e1b18);
+  --pcal-card-edge: var(--color-border, #332d28);
+  --pcal-ink: var(--color-text, #f5f5f4);
+  --pcal-quiet: var(--color-text-muted, #a8a29e);
+  --pcal-accent: var(--color-primary, #fb923c);
+  --pcal-accent-ink: #141210;
+  --pcal-studied-bg: rgba(251, 191, 36, 0.16);
+  --pcal-studied-border: rgba(251, 191, 36, 0.48);
+  --pcal-studied-ink: #fbbf24;
+  --pcal-track: #2b2419;
+  --pcal-hover: rgba(251, 146, 60, 0.12);
+  --pcal-icon: #26211d;
+  --pcal-icon-edge: #332d28;
+  --pcal-dot: #78716c;
+  --pcal-shadow: var(--shadow-lg, 0 18px 42px rgba(0, 0, 0, 0.6));
+}
+
+.pcal *,
+.pcal *::before,
+.pcal *::after {
+  box-sizing: border-box;
+}
+
+.pcal button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pcal__shell {
+  width: 100%;
+  max-width: 360px;
+  padding: 7px;
+  border-radius: 26px;
+  background: var(--pcal-shell);
+  box-shadow:
+    inset 0 0 0 1px var(--pcal-shell-edge),
+    var(--pcal-shadow);
+  transition: background-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.pcal__card {
+  padding: 18px 16px 16px;
+  border-radius: 20px;
+  background: var(--pcal-card);
+  box-shadow: inset 0 0 0 1px var(--pcal-card-edge);
+  transition: background-color 0.3s ease;
+}
+
+.pcal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.pcal__headRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pcal__navBtns {
+  display: flex;
+  gap: 4px;
+}
+
+.pcal .pcal__navBtn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--pcal-card-edge);
+  background: var(--pcal-card);
+  color: var(--pcal-quiet);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.pcal .pcal__navBtn:hover {
+  background: var(--pcal-hover);
+  color: var(--pcal-accent);
+  border-color: var(--pcal-shell-edge);
+}
+
+.pcal__title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pcal__day {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  height: 36px;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 36px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pcal__digit {
+  display: inline-block;
+}
+
+.pcal .pcal__monthBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 0 -5px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  color: var(--pcal-quiet);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+@media (hover: hover) {
+  .pcal .pcal__monthBtn:hover {
+    background: var(--pcal-hover);
+    color: var(--pcal-ink);
+  }
+}
+
+.pcal__month {
+  position: relative;
+  display: block;
+  height: 22px;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.pcal__monthName {
+  display: block;
+}
+
+.pcal__year {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  height: 20px;
+  overflow: hidden;
+  opacity: 0.78;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pcal__chevron {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.75;
+}
+
+.pcal__icon {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--pcal-icon);
+  box-shadow: inset 0 0 0 1px var(--pcal-icon-edge);
+  perspective: 140px;
+}
+
+.pcal__icon:focus-visible,
+.pcal__gridWrap:focus-visible,
+.pcal .pcal__monthBtn:focus-visible,
+.pcal .pcal__step:focus-visible,
+.pcal .pcal__monthCell:focus-visible,
+.pcal .pcal__navBtn:focus-visible {
+  outline: 2px solid var(--pcal-accent);
+  outline-offset: 2px;
+}
+
+.pcal__iconTop {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  right: 3px;
+  height: 12px;
+  border-radius: 7px 7px 2px 2px;
+  background: var(--pcal-accent);
+}
+
+.pcal__leaf {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  right: 3px;
+  height: 12px;
+  border-radius: 7px 7px 2px 2px;
+  background: var(--pcal-accent);
+  transform-origin: 50% 0;
+  pointer-events: none;
+}
+
+.pcal__icon::after {
+  content: "";
+  position: absolute;
+  top: 17px;
+  left: 5px;
+  right: 5px;
+  border-top: 1px dotted var(--pcal-dot);
+  opacity: 0.75;
+}
+
+.pcal__dots {
+  position: absolute;
+  top: 22px;
+  left: 7px;
+  right: 7px;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 3.5px;
+  justify-items: center;
+}
+
+.pcal__dot {
+  display: block;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 50%;
+  background: var(--pcal-dot);
+}
+
+.pcal__dot[data-on] {
+  background: var(--pcal-accent);
+}
+
+.pcal__progress {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 14px 4px 0;
+}
+
+.pcal__seg {
+  position: relative;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--pcal-track);
+}
+
+.pcal__segFill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--pcal-accent);
+  transform-origin: 0 50%;
+}
+
+.pcal__body {
+  position: relative;
+  min-height: 248px;
+}
+
+.pcal__days {
+  display: flow-root;
+}
+
+.pcal__week,
+.pcal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.pcal__week {
+  margin-top: 16px;
+  color: var(--pcal-quiet);
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.pcal__gridWrap {
+  position: relative;
+  margin-top: 6px;
+  min-height: 210px;
+  border-radius: 8px;
+  outline: none;
+}
+
+.pcal__cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.pcal .pcal__date {
+  color: var(--pcal-ink);
+  font-size: 0.86rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.pcal__date[data-studied] {
+  background: var(--pcal-studied-bg);
+  box-shadow: inset 0 0 0 1px var(--pcal-studied-border);
+  color: var(--pcal-studied-ink);
+}
+
+.pcal__date[data-today]:not([data-selected]) {
+  box-shadow: inset 0 0 0 2px var(--pcal-accent);
+}
+
+.pcal__date[data-today]:not([data-selected]) .pcal__num {
+  color: var(--pcal-accent);
+  font-weight: 800;
+}
+
+.pcal__num {
+  position: relative;
+  z-index: 2;
+  transition: color 0.15s ease;
+}
+
+.pcal__date[data-selected] .pcal__num {
+  color: var(--pcal-accent-ink);
+}
+
+.pcal__studiedBadge {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+  color: var(--pcal-accent);
+}
+
+.pcal__date[data-selected] .pcal__studiedBadge {
+  color: var(--pcal-accent-ink);
+}
+
+.pcal__selected,
+.pcal__hover {
+  position: absolute;
+  inset: 2px;
+  border-radius: 6px;
+}
+
+.pcal__selected {
+  z-index: 1;
+  background: var(--pcal-accent);
+  box-shadow: 0 3px 10px -3px rgba(234, 88, 12, 0.55);
+}
+
+.pcal__hover {
+  z-index: 0;
+  background: var(--pcal-hover);
+}
+
+.pcal__picker {
+  display: flex;
+  flex-direction: column;
+  padding-top: 16px;
+}
+
+.pcal__yearRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 4px;
+}
+
+.pcal .pcal__step {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--pcal-hover);
+  color: var(--pcal-ink);
+}
+
+.pcal .pcal__step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pcal__yearBig {
+  position: relative;
+  display: inline-flex;
+  height: 30px;
+  overflow: hidden;
+  color: var(--pcal-ink);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pcal__months {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.pcal .pcal__monthCell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 38px;
+  color: var(--pcal-ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.pcal__monthCell[data-selected] .pcal__num {
+  color: var(--pcal-accent-ink);
+}
+
+.pcal__monthCell[data-today]:not([data-selected]) .pcal__num {
+  color: var(--pcal-accent);
+  font-weight: 700;
+}
+
+.pcal__mSelected,
+.pcal__mHover {
+  position: absolute;
+  inset: 3px 6px;
+  border-radius: 8px;
+}
+
+.pcal__mSelected {
+  background: var(--pcal-accent);
+}
+
+.pcal__mHover {
+  background: var(--pcal-hover);
+}
+
+.pcal__ghost {
+  width: 300px;
+  height: 340px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pcal__shell,
+  .pcal__card,
+  .pcal__num,
+  .pcal .pcal__monthBtn,
+  .pcal .pcal__navBtn {
+    transition: none;
+  }
+}

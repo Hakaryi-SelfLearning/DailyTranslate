@@ -1,0 +1,525 @@
+/* WorkspacePage layout & Pin UI integration styles (light + Warm Dark Mode) */
+
+.ws-top-controls {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.ws-streak-bar {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-lesson-bar {
+  padding: 12px 18px;
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ws-lesson-select-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-lesson-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-pane-head {
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ws-sentence-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+  gap: 8px;
+}
+
+.ws-sentence-num {
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-right: 6px;
+  color: var(--color-text-subtle);
+}
+
+.ws-sentence-num--done {
+  color: var(--color-success);
+}
+
+.ws-sentence-num--active {
+  color: var(--color-primary);
+}
+
+.ws-scaffolding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 22px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ws-scaffolding-title {
+  font-size: 1.05rem;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text);
+}
+
+.ws-challenge-box {
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-amber);
+  border: 1px dashed var(--color-yellow-border);
+  color: var(--color-amber);
+  font-size: 0.92rem;
+}
+
+.ws-save-chip .pchips__list {
+  padding-bottom: 2px;
+}
+
+.ws-save-chip--saved .pchips__chip[data-selected="true"] {
+  cursor: default;
+}
+
+.ws-right-tabs-wrap {
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-sentence-prompt {
+  font-size: 0.86rem;
+  background: var(--color-yellow-soft);
+  border: 1px solid var(--color-yellow-border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  color: var(--color-text);
+}
+
+.ws-shortcut-hint {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--color-text-subtle);
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  white-space: nowrap;
+}
+
+.ws-tts-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-amber);
+  border: 1px solid var(--color-hint-border);
+}
+
+.ws-tts-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-tts-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.ws-tts-slider-wrap {
+  width: 100%;
+  padding-top: 2px;
+}
+
+.ws-error-banner {
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.ws-round2-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.ws-score-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.ws-score-tile {
+  background: var(--color-surface-warm);
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  text-align: center;
+}
+
+.ws-score-label {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+.ws-score-value {
+  display: block;
+  font-size: 1.3rem;
+  color: var(--color-primary-hover);
+  margin-top: 2px;
+}
+
+.ws-score-value--amber {
+  color: var(--color-amber);
+}
+
+.ws-score-value--err {
+  font-size: 1rem;
+  color: var(--color-text);
+}
+
+.ws-result-prose {
+  font-size: 0.95rem;
+  line-height: 1.75;
+  white-space: pre-line;
+  color: var(--color-text);
+}
+
+.ws-mqm-list {
+  display: grid;
+  gap: 8px;
+}
+
+.ws-mqm-item {
+  background: var(--color-surface-amber);
+  border: 1px solid var(--color-hint-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  color: var(--color-text);
+}
+
+.ws-anki-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.ws-anki-list {
+  display: grid;
+  gap: 8px;
+}
+
+.ws-anki-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  font-size: 0.88rem;
+  color: var(--color-text);
+}
+
+.ws-anki-back {
+  color: var(--color-primary-hover);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.ws-history-list {
+  display: grid;
+  gap: 14px;
+}
+
+.ws-history-card {
+  border: 1.5px solid var(--color-primary-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  background: var(--color-surface);
+}
+
+.ws-history-card--r2 {
+  background: var(--color-surface-warm);
+}
+
+.ws-history-box {
+  font-size: 0.9rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  color: var(--color-text);
+}
+
+.ws-history-box--amber {
+  font-size: 0.88rem;
+  background: var(--color-surface-amber);
+  border: 1px solid var(--color-yellow-border);
+}
+
+.ws-history-box--dashed {
+  font-size: 0.88rem;
+  border: 1px dashed var(--color-primary-border);
+}
+
+.ws-sync-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-amber);
+  border: 1px solid var(--color-yellow-border);
+  color: var(--color-amber);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.ws-tts-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-solution-vocab {
+  display: grid;
+  gap: 8px;
+}
+
+.ws-solution-prose {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ws-solution-prose--compact {
+  font-size: 0.88rem;
+  line-height: 1.65;
+  white-space: pre-line;
+  color: var(--color-text);
+}
+
+.ws-vocab-token {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0 1px;
+  margin: 0;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: background-color 140ms ease-out, color 140ms ease-out, box-shadow 140ms ease-out;
+}
+
+.ws-vocab-token:hover {
+  background: var(--color-primary-soft, rgba(234, 88, 12, 0.1));
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+
+.ws-vocab-token:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.ws-vocab-token--saved {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 0 4px;
+  background: rgba(22, 163, 74, 0.14);
+  color: var(--color-success, #15803d);
+  font-weight: 600;
+  border-bottom: 1.5px solid rgba(22, 163, 74, 0.55);
+}
+
+.ws-vocab-token--saved:hover {
+  background: rgba(22, 163, 74, 0.22);
+  text-decoration: none;
+}
+
+.ws-vocab-token__check {
+  flex-shrink: 0;
+  transform: translateY(1px);
+}
+
+.ws-solution-vocab__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border);
+}
+
+.ws-solution-vocab__hint {
+  font-size: 0.76rem;
+  color: var(--color-text-subtle);
+}
+
+.ws-solution-vocab__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ws-solution-vocab__add-btn {
+  padding: 3px 9px;
+  font-size: 0.75rem;
+}
+
+.ws-vocab-status-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(22, 163, 74, 0.1);
+  border: 1px solid rgba(22, 163, 74, 0.32);
+  color: var(--color-success, #15803d);
+  font-size: 0.82rem;
+}
+
+.ws-vocab-status-pill--error {
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.3);
+  color: var(--color-danger, #dc2626);
+}
+
+.ws-vocab-status-pill__content {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ws-vocab-icon-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 2px;
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ws-vocab-icon-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.ws-vocab-composer {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-primary-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+
+.ws-vocab-composer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ws-vocab-composer__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--color-primary-hover);
+}
+
+.ws-vocab-composer__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.ws-vocab-composer__field {
+  display: grid;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.ws-vocab-composer__dup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-amber);
+  border: 1px solid var(--color-yellow-border);
+  color: var(--color-amber);
+  font-size: 0.8rem;
+}
+
+.ws-vocab-composer__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

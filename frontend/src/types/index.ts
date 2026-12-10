@@ -83,6 +83,30 @@ export interface Flashcard {
   note: string;
   anki_synced: boolean;
   created_at?: string;
+  already_exists?: boolean;
+}
+
+export interface TopicCard {
+  source_card_id: number;
+  word_en: string;
+  meaning_vi: string;
+  example_en: string;
+  grammar_note: string;
+  lesson_title?: string;
+}
+
+export interface TopicDeck {
+  topic: string;
+  description: string;
+  cards: TopicCard[];
+}
+
+export interface TopicSyncResponse {
+  decks: TopicDeck[];
+  decks_count: number;
+  cards_count: number;
+  supabase_synced: boolean;
+  message: string;
 }
 
 export interface AppSettings {
@@ -92,6 +116,8 @@ export interface AppSettings {
   api_key: string;
   anki_url: string;
   anki_deck: string;
+  supabase_url?: string;
+  supabase_key?: string;
 }
 
 export interface StreakInfo {

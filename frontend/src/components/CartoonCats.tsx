@@ -82,7 +82,7 @@ export function StudyCatMascot({ mood, message }: StudyCatMascotProps) {
           <ellipse cx="75" cy="96" rx="8" ry="5.5" fill="#FFF7ED" stroke="#9A3412" strokeWidth="2.2" />
           {/* Sparkle star when celebrating */}
           {mood === "celebrate" && (
-            <path d="M16 18 L18.5 23 L24 25 L18.5 27 L16 32 L13.5 27 L8 25 L13.5 23 Z" fill="#FACC15" stroke="#B45309" strokeWidth="1.2" />
+            <path d="M16 18 L18.5 23 L24 25 L18.5 27 L16 32 L13.5 27 L8 25 L13.5 23 Z" fill="var(--color-yellow)" stroke="var(--color-amber)" strokeWidth="1.2" />
           )}
         </svg>
       </div>
@@ -142,8 +142,8 @@ export function SleepingCat() {
         <path d="M80 45 Q84 49 88 45" stroke="#27272A" strokeWidth="2.2" strokeLinecap="round" fill="none" />
         <polygon points="75,49 79,49 77,52" fill="#BE123C" />
         {/* Floating Zzz */}
-        <text className="cat-zzz" x="96" y="22" fill="#EA580C" fontSize="13" fontWeight="800">Z</text>
-        <text className="cat-zzz cat-zzz-delay" x="106" y="13" fill="#D97706" fontSize="10" fontWeight="800">z</text>
+        <text className="cat-zzz" x="96" y="22" fill="var(--color-primary)" fontSize="13" fontWeight="800">Z</text>
+        <text className="cat-zzz cat-zzz-delay" x="106" y="13" fill="var(--color-amber)" fontSize="10" fontWeight="800">z</text>
       </svg>
     </div>
   );
@@ -175,15 +175,15 @@ export function ReadingCat() {
       <path d="M68 30 L72 10 L55 22 Z" fill="#FB923C" stroke="#9A3412" strokeWidth="2.3" strokeLinejoin="round" />
       <ellipse cx="45" cy="38" rx="24" ry="19" fill="#FB923C" stroke="#9A3412" strokeWidth="2.3" />
       {/* Round glasses */}
-      <circle cx="35" cy="37" r="7" fill="#FFFBEB" fillOpacity="0.45" stroke="#27272A" strokeWidth="2" />
-      <circle cx="55" cy="37" r="7" fill="#FFFBEB" fillOpacity="0.45" stroke="#27272A" strokeWidth="2" />
+      <circle cx="35" cy="37" r="7" fill="var(--color-surface-amber)" fillOpacity="0.45" stroke="#27272A" strokeWidth="2" />
+      <circle cx="55" cy="37" r="7" fill="var(--color-surface-amber)" fillOpacity="0.45" stroke="#27272A" strokeWidth="2" />
       <line x1="42" y1="37" x2="48" y2="37" stroke="#27272A" strokeWidth="2" />
       <circle cx="35" cy="37" r="2.5" fill="#27272A" />
       <circle cx="55" cy="37" r="2.5" fill="#27272A" />
       <polygon points="43,43 47,43 45,46" fill="#BE123C" />
       {/* Tiny open book */}
-      <path d="M22 58 L45 63 L68 58 L68 74 L45 78 L22 74 Z" fill="#FEF3C7" stroke="#B45309" strokeWidth="2" strokeLinejoin="round" />
-      <line x1="45" y1="63" x2="45" y2="78" stroke="#B45309" strokeWidth="2" />
+      <path d="M22 58 L45 63 L68 58 L68 74 L45 78 L22 74 Z" fill="var(--color-yellow-soft)" stroke="var(--color-amber)" strokeWidth="2" strokeLinejoin="round" />
+      <line x1="45" y1="63" x2="45" y2="78" stroke="var(--color-amber)" strokeWidth="2" />
     </svg>
   );
 }
@@ -205,8 +205,8 @@ export function LibraryCat() {
       </g>
       <polygon points="48,40 52,40 50,43" fill="#BE123C" />
       {/* Stack of 2 colorful books */}
-      <rect x="28" y="68" width="44" height="7" rx="3" fill="#FACC15" stroke="#B45309" strokeWidth="1.8" />
-      <rect x="32" y="61" width="36" height="7" rx="3" fill="#FFFFFF" stroke="#EA580C" strokeWidth="1.8" />
+      <rect x="28" y="68" width="44" height="7" rx="3" fill="var(--color-yellow)" stroke="var(--color-amber)" strokeWidth="1.8" />
+      <rect x="32" y="61" width="36" height="7" rx="3" fill="var(--color-surface)" stroke="var(--color-primary)" strokeWidth="1.8" />
     </svg>
   );
 }
@@ -228,7 +228,7 @@ export function CheeringCat() {
       <polygon points="48,42 52,42 50,45" fill="#BE123C" />
       <path d="M44 47 Q50 53 56 47" stroke="#27272A" strokeWidth="2" strokeLinecap="round" fill="none" />
       {/* Star */}
-      <path d="M84 14 L86 19 L91 20 L86 22 L84 27 L82 22 L77 20 L82 19 Z" fill="#FACC15" stroke="#B45309" strokeWidth="1.2" />
+      <path d="M84 14 L86 19 L91 20 L86 22 L84 27 L82 22 L77 20 L82 19 Z" fill="var(--color-yellow)" stroke="var(--color-amber)" strokeWidth="1.2" />
     </svg>
   );
 }
@@ -250,7 +250,7 @@ export function SettingsCat() {
       <ellipse cx="62" cy="64" rx="8" ry="5" fill="#FFF7ED" stroke="#9A3412" strokeWidth="2" />
       {/* Cute yellow bell on collar */}
       <path d="M28 56 Q46 62 64 56" stroke="#EA580C" strokeWidth="4" strokeLinecap="round" fill="none" />
-      <circle cx="46" cy="61" r="5" fill="#FACC15" stroke="#B45309" strokeWidth="1.6" />
+      <circle cx="46" cy="61" r="5" fill="var(--color-yellow)" stroke="var(--color-amber)" strokeWidth="1.6" />
     </svg>
   );
 }

@@ -1,838 +1,145 @@
-export type NoteTuple = readonly [note: string, beats: number, velocity?: number];
+export type PlaylistPresetId = "upbeat" | "ballad";
 
-export type InstrumentTimbre = "celesta" | "piano" | "musicbox" | "strings" | "rhodes";
+export interface PlaylistPresetInfo {
+  id: PlaylistPresetId;
+  label: string;
+  description: string;
+}
+
+export const PLAYLIST_PRESETS: readonly PlaylistPresetInfo[] = [
+  { id: "upbeat", label: "Giáng Sinh Sôi Động", description: "Nhạc có lời rộn ràng" },
+  { id: "ballad", label: "Giáng Sinh Ballad", description: "Nhạc có lời ấm áp" },
+];
 
 export interface ChristmasSong {
   id: string;
   title: string;
-  subtitle: string;
-  bpm: number;
-  timbre: InstrumentTimbre;
-  melody: readonly NoteTuple[];
-  bass: readonly NoteTuple[];
-}
-
-export interface PlaylistTrack {
-  uid: string;
-  song: ChristmasSong;
-  chapter: string;
-  timbre: InstrumentTimbre;
+  artist: string;
+  src: string;
   durationSec: number;
-  cycles: number;
 }
 
-const NOTE_SEMITONES: Record<string, number> = {
-  C: 0,
-  "C#": 1,
-  Db: 1,
-  D: 2,
-  "D#": 3,
-  Eb: 3,
-  E: 4,
-  F: 5,
-  "F#": 6,
-  Gb: 6,
-  G: 7,
-  "G#": 8,
-  Ab: 8,
-  A: 9,
-  "A#": 10,
-  Bb: 10,
-  B: 11,
-};
-
-export function noteToFreq(note: string): number | null {
-  if (!note || note === "R") return null;
-  const match = /^([A-G](?:#|b)?)(-?\d)$/.exec(note.trim());
-  if (!match) return null;
-  const [, pitch, octStr] = match;
-  const semitone = NOTE_SEMITONES[pitch];
-  if (semitone === undefined) return null;
-  const octave = Number(octStr);
-  const midi = (octave + 1) * 12 + semitone;
-  return 440 * Math.pow(2, (midi - 69) / 12);
-}
-
-export function sumBeats(notes: readonly NoteTuple[]): number {
-  let total = 0;
-  for (const [, beats] of notes) total += beats;
-  return total;
-}
-
-/**
- * 22 distinct instrumental Christmas & Winter carols with melody + bass accompaniment.
- */
-export const CHRISTMAS_SONGS: readonly ChristmasSong[] = [
+export const UPBEAT_CHRISTMAS_SONGS: readonly ChristmasSong[] = [
   {
-    id: "jingle-bells",
-    title: "Jingle Bells",
-    subtitle: "Chuông ngân rộn ràng",
-    bpm: 112,
-    timbre: "celesta",
-    melody: [
-      ["E4", 1], ["E4", 1], ["E4", 2],
-      ["E4", 1], ["E4", 1], ["E4", 2],
-      ["E4", 1], ["G4", 1], ["C4", 1.5], ["D4", 0.5], ["E4", 4],
-      ["F4", 1], ["F4", 1], ["F4", 1.5], ["F4", 0.5],
-      ["F4", 1], ["E4", 1], ["E4", 1], ["E4", 0.5], ["E4", 0.5],
-      ["E4", 1], ["D4", 1], ["D4", 1], ["E4", 1], ["D4", 2], ["G4", 2],
-      ["E4", 1], ["E4", 1], ["E4", 2],
-      ["E4", 1], ["E4", 1], ["E4", 2],
-      ["E4", 1], ["G4", 1], ["C4", 1.5], ["D4", 0.5], ["E4", 4],
-      ["F4", 1], ["F4", 1], ["F4", 1.5], ["F4", 0.5],
-      ["F4", 1], ["E4", 1], ["E4", 1], ["E4", 0.5], ["E4", 0.5],
-      ["G4", 1], ["G4", 1], ["F4", 1], ["D4", 1], ["C4", 4],
-    ],
-    bass: [
-      ["C3", 2], ["G2", 2], ["C3", 2], ["G2", 2],
-      ["C3", 2], ["G2", 2], ["C3", 4],
-      ["F3", 2], ["C3", 2], ["C3", 2], ["G2", 2],
-      ["D3", 2], ["D3", 2], ["G3", 4],
-      ["C3", 2], ["G2", 2], ["C3", 2], ["G2", 2],
-      ["C3", 2], ["G2", 2], ["C3", 4],
-      ["F3", 2], ["C3", 2], ["C3", 2], ["G2", 2],
-      ["G3", 2], ["G2", 2], ["C3", 4],
-    ],
+    id: "my-only-wish",
+    title: "My Only Wish (This Year)",
+    artist: "Britney Spears",
+    src: "/audio/christmas/01-my-only-wish.mp3",
+    durationSec: 253,
+  },
+  {
+    id: "all-i-want-for-christmas-is-you",
+    title: "All I Want for Christmas Is You",
+    artist: "Mariah Carey",
+    src: "/audio/christmas/02-all-i-want-for-christmas-is-you.mp3",
+    durationSec: 242,
+  },
+  {
+    id: "santa-tell-me",
+    title: "Santa Tell Me",
+    artist: "Ariana Grande",
+    src: "/audio/christmas/03-santa-tell-me.mp3",
+    durationSec: 204,
+  },
+  {
+    id: "underneath-the-tree",
+    title: "Underneath the Tree",
+    artist: "Kelly Clarkson",
+    src: "/audio/christmas/05-underneath-the-tree.mp3",
+    durationSec: 231,
+  },
+  {
+    id: "rockin-around-the-christmas-tree",
+    title: "Rockin' Around the Christmas Tree",
+    artist: "Brenda Lee",
+    src: "/audio/christmas/07-rockin-around-the-christmas-tree.mp3",
+    durationSec: 127,
+  },
+  {
+    id: "feliz-navidad",
+    title: "Feliz Navidad",
+    artist: "José Feliciano",
+    src: "/audio/christmas/08-feliz-navidad.mp3",
+    durationSec: 183,
+  },
+  {
+    id: "its-the-most-wonderful-time-of-the-year",
+    title: "It's the Most Wonderful Time of the Year",
+    artist: "Andy Williams",
+    src: "/audio/christmas/10-its-the-most-wonderful-time-of-the-year.mp3",
+    durationSec: 154,
+  },
+  {
+    id: "i-saw-mommy-kissing-santa-claus",
+    title: "I Saw Mommy Kissing Santa Claus",
+    artist: "Jackson 5",
+    src: "/audio/christmas/12-i-saw-mommy-kissing-santa-claus.mp3",
+    durationSec: 181,
+  },
+];
+
+export const BALLAD_CHRISTMAS_SONGS: readonly ChristmasSong[] = [
+  {
+    id: "last-christmas",
+    title: "Last Christmas",
+    artist: "Ariana Grande",
+    src: "/audio/christmas/04-last-christmas.mp3",
+    durationSec: 207,
+  },
+  {
+    id: "mistletoe",
+    title: "Mistletoe",
+    artist: "Justin Bieber",
+    src: "/audio/christmas/06-mistletoe.mp3",
+    durationSec: 186,
+  },
+  {
+    id: "its-beginning-to-look-a-lot-like-christmas",
+    title: "It's Beginning to Look a Lot Like Christmas",
+    artist: "Michael Bublé",
+    src: "/audio/christmas/09-its-beginning-to-look-a-lot-like-christmas.mp3",
+    durationSec: 207,
+  },
+  {
+    id: "let-it-snow",
+    title: "Let It Snow! Let It Snow! Let It Snow!",
+    artist: "Frank Sinatra",
+    src: "/audio/christmas/11-let-it-snow.mp3",
+    durationSec: 156,
+  },
+  {
+    id: "have-yourself-a-merry-little-christmas",
+    title: "Have Yourself a Merry Little Christmas",
+    artist: "Frank Sinatra",
+    src: "/audio/christmas/13-have-yourself-a-merry-little-christmas.mp3",
+    durationSec: 216,
+  },
+  {
+    id: "give-love-on-christmas-day",
+    title: "Give Love on Christmas Day",
+    artist: "Jackson 5",
+    src: "/audio/christmas/14-give-love-on-christmas-day.mp3",
+    durationSec: 184,
+  },
+  {
+    id: "let-it-snow-matthew-ifield",
+    title: "Let It Snow",
+    artist: "Matthew Ifield",
+    src: "/audio/christmas/15-let-it-snow-matthew-ifield.mp3",
+    durationSec: 151,
   },
   {
     id: "silent-night",
     title: "Silent Night",
-    subtitle: "Đêm thánh vô cùng",
-    bpm: 72,
-    timbre: "piano",
-    melody: [
-      ["G4", 1.5], ["A4", 0.5], ["G4", 1], ["E4", 3],
-      ["G4", 1.5], ["A4", 0.5], ["G4", 1], ["E4", 3],
-      ["D5", 2], ["D5", 1], ["B4", 3],
-      ["C5", 2], ["C5", 1], ["G4", 3],
-      ["A4", 2], ["A4", 1], ["C5", 1.5], ["B4", 0.5], ["A4", 1],
-      ["G4", 1.5], ["A4", 0.5], ["G4", 1], ["E4", 3],
-      ["A4", 2], ["A4", 1], ["C5", 1.5], ["B4", 0.5], ["A4", 1],
-      ["G4", 1.5], ["A4", 0.5], ["G4", 1], ["E4", 3],
-      ["D5", 2], ["D5", 1], ["F5", 1.5], ["D5", 0.5], ["B4", 1],
-      ["C5", 3], ["E5", 3],
-      ["C5", 1.5], ["G4", 0.5], ["E4", 1], ["G4", 1.5], ["F4", 0.5], ["D4", 1],
-      ["C4", 6],
-    ],
-    bass: [
-      ["C3", 3], ["G3", 3], ["C3", 3], ["G3", 3],
-      ["G2", 3], ["G3", 3], ["C3", 3], ["E3", 3],
-      ["F3", 3], ["F3", 3], ["C3", 3], ["E3", 3],
-      ["F3", 3], ["F3", 3], ["C3", 3], ["E3", 3],
-      ["G2", 3], ["G3", 3], ["C3", 3], ["A2", 3],
-      ["C3", 3], ["G2", 3], ["C3", 6],
-    ],
-  },
-  {
-    id: "we-wish-you",
-    title: "We Wish You a Merry Christmas",
-    subtitle: "Chúc mừng Giáng Sinh an lành",
-    bpm: 116,
-    timbre: "musicbox",
-    melody: [
-      ["D4", 1],
-      ["G4", 1], ["G4", 0.5], ["A4", 0.5], ["G4", 0.5], ["F#4", 0.5],
-      ["E4", 1], ["E4", 1], ["E4", 1],
-      ["A4", 1], ["A4", 0.5], ["B4", 0.5], ["A4", 0.5], ["G4", 0.5],
-      ["F#4", 1], ["D4", 1], ["D4", 1],
-      ["B4", 1], ["B4", 0.5], ["C5", 0.5], ["B4", 0.5], ["A4", 0.5],
-      ["G4", 1], ["E4", 1], ["D4", 0.5], ["D4", 0.5],
-      ["E4", 1], ["A4", 1], ["F#4", 1], ["G4", 2],
-      ["D4", 1],
-      ["G4", 1], ["G4", 1], ["G4", 1], ["F#4", 2],
-      ["F#4", 1], ["G4", 1], ["F#4", 1], ["E4", 1], ["D4", 2],
-      ["A4", 1], ["B4", 1], ["A4", 1], ["G4", 1], ["D5", 1], ["D4", 1],
-      ["D4", 0.5], ["D4", 0.5], ["E4", 1], ["A4", 1], ["F#4", 1], ["G4", 3],
-    ],
-    bass: [
-      ["R", 1],
-      ["G3", 3], ["C3", 3], ["A2", 3], ["D3", 3],
-      ["G2", 3], ["C3", 3], ["A2", 2], ["D3", 1], ["G2", 3],
-      ["G3", 3], ["D3", 3], ["B2", 3], ["D3", 3],
-      ["A2", 3], ["G2", 3], ["C3", 2], ["D3", 1], ["G2", 3],
-    ],
-  },
-  {
-    id: "deck-the-halls",
-    title: "Deck the Halls",
-    subtitle: "Trang hoàng đêm lễ hội",
-    bpm: 112,
-    timbre: "celesta",
-    melody: [
-      ["G4", 1.5], ["F4", 0.5], ["E4", 1], ["D4", 1],
-      ["C4", 1], ["D4", 1], ["E4", 1], ["C4", 1],
-      ["D4", 0.5], ["E4", 0.5], ["F4", 0.5], ["D4", 0.5], ["E4", 1.5], ["D4", 0.5],
-      ["C4", 1], ["B3", 1], ["C4", 2],
-      ["G4", 1.5], ["F4", 0.5], ["E4", 1], ["D4", 1],
-      ["C4", 1], ["D4", 1], ["E4", 1], ["C4", 1],
-      ["D4", 0.5], ["E4", 0.5], ["F4", 0.5], ["D4", 0.5], ["E4", 1.5], ["D4", 0.5],
-      ["C4", 1], ["B3", 1], ["C4", 2],
-      ["D4", 1.5], ["E4", 0.5], ["F4", 1], ["D4", 1],
-      ["E4", 1.5], ["F4", 0.5], ["G4", 1], ["D4", 1],
-      ["E4", 0.5], ["F#4", 0.5], ["G4", 1], ["A4", 0.5], ["B4", 0.5], ["C5", 1],
-      ["B4", 1], ["A4", 1], ["G4", 2],
-      ["G4", 1.5], ["F4", 0.5], ["E4", 1], ["D4", 1],
-      ["C4", 1], ["D4", 1], ["E4", 1], ["C4", 1],
-      ["A4", 0.5], ["A4", 0.5], ["A4", 0.5], ["A4", 0.5], ["G4", 1.5], ["F4", 0.5],
-      ["E4", 1], ["D4", 1], ["C4", 2],
-    ],
-    bass: [
-      ["C3", 2], ["G2", 2], ["C3", 2], ["A2", 2],
-      ["F3", 2], ["G2", 2], ["C3", 4],
-      ["C3", 2], ["G2", 2], ["C3", 2], ["A2", 2],
-      ["F3", 2], ["G2", 2], ["C3", 4],
-      ["G3", 2], ["D3", 2], ["C3", 2], ["G2", 2],
-      ["C3", 2], ["A2", 2], ["D3", 2], ["G2", 2],
-      ["C3", 2], ["G2", 2], ["C3", 2], ["A2", 2],
-      ["F3", 2], ["G2", 2], ["C3", 4],
-    ],
-  },
-  {
-    id: "joy-to-the-world",
-    title: "Joy to the World",
-    subtitle: "Niềm vui lan tỏa khắp nơi",
-    bpm: 100,
-    timbre: "piano",
-    melody: [
-      ["C5", 2], ["B4", 1.5], ["A4", 0.5], ["G4", 3], ["F4", 1],
-      ["E4", 2], ["D4", 2], ["C4", 3], ["G4", 1],
-      ["A4", 3], ["A4", 1], ["B4", 3], ["B4", 1], ["C5", 3], ["C5", 1],
-      ["C5", 1], ["B4", 1], ["A4", 1], ["G4", 1], ["G4", 1.5], ["F4", 0.5], ["E4", 1], ["C5", 1],
-      ["C5", 1], ["B4", 1], ["A4", 1], ["G4", 1], ["G4", 1.5], ["F4", 0.5], ["E4", 2],
-      ["E4", 1], ["E4", 1], ["E4", 1], ["E4", 0.5], ["F4", 0.5], ["G4", 3], ["F4", 0.5], ["E4", 0.5],
-      ["D4", 1], ["D4", 1], ["D4", 1], ["D4", 0.5], ["E4", 0.5], ["F4", 3], ["E4", 0.5], ["D4", 0.5],
-      ["C4", 1], ["C5", 2], ["A4", 1], ["G4", 1.5], ["F4", 0.5], ["E4", 1], ["F4", 1],
-      ["E4", 2], ["D4", 2], ["C4", 4],
-    ],
-    bass: [
-      ["C3", 2], ["G2", 2], ["C3", 2], ["F3", 2],
-      ["C3", 2], ["G2", 2], ["C3", 4],
-      ["F3", 4], ["G3", 4], ["C3", 4],
-      ["C3", 2], ["F3", 2], ["C3", 4],
-      ["C3", 2], ["F3", 2], ["C3", 4],
-      ["C3", 4], ["G2", 4], ["G3", 4],
-      ["C3", 2], ["F3", 2], ["C3", 2], ["F3", 2],
-      ["G2", 4], ["C3", 4],
-    ],
-  },
-  {
-    id: "o-holy-night",
-    title: "O Holy Night",
-    subtitle: "Đêm thánh lung linh",
-    bpm: 66,
-    timbre: "strings",
-    melody: [
-      ["E4", 1.5], ["E4", 0.5], ["E4", 1], ["G4", 2], ["G4", 1],
-      ["A4", 1.5], ["A4", 0.5], ["F4", 1], ["A4", 2], ["C5", 1],
-      ["G4", 1.5], ["G4", 0.5], ["E4", 1], ["D4", 1.5], ["C4", 0.5], ["E4", 1],
-      ["F4", 1.5], ["G4", 0.5], ["F4", 1], ["D4", 3],
-      ["E4", 1.5], ["E4", 0.5], ["E4", 1], ["G4", 2], ["G4", 1],
-      ["A4", 1.5], ["G4", 0.5], ["F#4", 1], ["B4", 2], ["G4", 1],
-      ["C5", 1.5], ["B4", 0.5], ["A4", 1], ["G4", 1.5], ["F#4", 0.5], ["E4", 1],
-      ["G4", 3], ["R", 1], ["G4", 2],
-      ["A4", 1.5], ["G4", 0.5], ["G4", 1], ["C5", 2], ["G4", 1],
-      ["A4", 1.5], ["G4", 0.5], ["G4", 1], ["E4", 3],
-      ["D5", 2], ["C5", 1], ["B4", 1.5], ["A4", 0.5], ["G4", 1],
-      ["C5", 3], ["R", 3],
-    ],
-    bass: [
-      ["C3", 3], ["E3", 3], ["F3", 3], ["F3", 3],
-      ["C3", 3], ["A2", 3], ["F3", 3], ["G2", 3],
-      ["C3", 3], ["E3", 3], ["D3", 3], ["G2", 3],
-      ["A2", 3], ["D3", 3], ["G2", 6],
-      ["F3", 3], ["C3", 3], ["F3", 3], ["C3", 3],
-      ["G2", 3], ["G3", 3], ["C3", 6],
-    ],
-  },
-  {
-    id: "hark-herald-angels",
-    title: "Hark! The Herald Angels Sing",
-    subtitle: "Khúc ca thiên thần mùa đông",
-    bpm: 104,
-    timbre: "piano",
-    melody: [
-      ["C4", 1], ["F4", 1], ["F4", 1.5], ["E4", 0.5],
-      ["F4", 1], ["A4", 1], ["A4", 1], ["G4", 1],
-      ["C5", 1], ["C5", 1], ["C5", 1.5], ["Bb4", 0.5],
-      ["A4", 1], ["G4", 1], ["A4", 2],
-      ["C4", 1], ["F4", 1], ["F4", 1.5], ["E4", 0.5],
-      ["F4", 1], ["A4", 1], ["A4", 1], ["G4", 1],
-      ["C5", 1], ["G4", 1], ["G4", 1.5], ["E4", 0.5],
-      ["E4", 1], ["D4", 1], ["C4", 2],
-      ["C5", 1], ["C5", 1], ["C5", 1], ["F4", 1],
-      ["Bb4", 1], ["A4", 1], ["A4", 1], ["G4", 1],
-      ["C5", 1], ["C5", 1], ["C5", 1], ["F4", 1],
-      ["Bb4", 1], ["A4", 1], ["A4", 1], ["G4", 1],
-      ["D5", 1], ["D5", 1], ["D5", 1], ["C5", 1],
-      ["Bb4", 1], ["A4", 1], ["Bb4", 2],
-      ["G4", 1], ["A4", 0.5], ["Bb4", 0.5], ["C5", 1.5], ["F4", 0.5],
-      ["F4", 1], ["G4", 1], ["F4", 2],
-    ],
-    bass: [
-      ["F3", 2], ["C3", 2], ["F3", 2], ["C3", 2],
-      ["F3", 2], ["C3", 2], ["F3", 2], ["C3", 2],
-      ["F3", 2], ["C3", 2], ["F3", 2], ["C3", 2],
-      ["C3", 2], ["G2", 2], ["C3", 4],
-      ["F3", 2], ["A2", 2], ["Bb2", 2], ["C3", 2],
-      ["F3", 2], ["A2", 2], ["Bb2", 2], ["C3", 2],
-      ["Bb2", 2], ["F3", 2], ["G2", 2], ["Bb2", 2],
-      ["C3", 2], ["C3", 2], ["F3", 4],
-    ],
-  },
-  {
-    id: "first-noel",
-    title: "The First Noel",
-    subtitle: "Đêm Noel đầu tiên",
-    bpm: 84,
-    timbre: "musicbox",
-    melody: [
-      ["E4", 0.5], ["D4", 0.5],
-      ["C4", 1.5], ["D4", 0.5], ["E4", 0.5], ["F4", 0.5],
-      ["G4", 2], ["A4", 0.5], ["B4", 0.5],
-      ["C5", 1], ["B4", 1], ["A4", 1],
-      ["G4", 2], ["A4", 0.5], ["B4", 0.5],
-      ["C5", 1], ["B4", 1], ["A4", 1],
-      ["G4", 1], ["A4", 1], ["B4", 1],
-      ["C5", 1], ["G4", 1], ["F4", 1],
-      ["E4", 2], ["E4", 0.5], ["D4", 0.5],
-      ["C4", 1.5], ["D4", 0.5], ["E4", 0.5], ["F4", 0.5],
-      ["G4", 2], ["C5", 0.5], ["B4", 0.5],
-      ["A4", 2], ["A4", 1],
-      ["G4", 2], ["C5", 1],
-      ["B4", 1], ["A4", 1], ["G4", 1],
-      ["A4", 1], ["B4", 1], ["C5", 1],
-      ["G4", 1], ["F4", 1], ["E4", 1], ["C4", 3],
-    ],
-    bass: [
-      ["R", 1],
-      ["C3", 3], ["E3", 3], ["F3", 3], ["C3", 3],
-      ["F3", 3], ["C3", 3], ["F3", 3], ["C3", 3],
-      ["C3", 3], ["E3", 3], ["F3", 3], ["C3", 3],
-      ["G2", 3], ["F3", 3], ["G2", 3], ["C3", 3],
-    ],
-  },
-  {
-    id: "o-come-all-ye-faithful",
-    title: "O Come, All Ye Faithful",
-    subtitle: "Khúc nhạc đêm đông trang nghiêm",
-    bpm: 92,
-    timbre: "strings",
-    melody: [
-      ["G4", 1], ["G4", 2], ["D4", 1], ["G4", 1],
-      ["A4", 2], ["D4", 2],
-      ["B4", 1], ["A4", 1], ["B4", 1], ["C5", 1],
-      ["B4", 2], ["A4", 1], ["G4", 1],
-      ["G4", 2], ["F#4", 1], ["E4", 1],
-      ["F#4", 1], ["G4", 1], ["A4", 1], ["B4", 1],
-      ["F#4", 2], ["E4", 1.5], ["D4", 0.5], ["D4", 3],
-      ["D5", 1], ["D5", 2], ["C5", 1], ["B4", 1],
-      ["C5", 2], ["B4", 2],
-      ["A4", 1], ["B4", 1], ["G4", 1], ["A4", 1],
-      ["F#4", 1.5], ["E4", 0.5], ["D4", 1],
-      ["G4", 1], ["G4", 1], ["F#4", 1], ["G4", 1], ["A4", 1],
-      ["G4", 2], ["D4", 1],
-      ["B4", 1], ["B4", 1], ["A4", 1], ["B4", 1], ["C5", 1],
-      ["B4", 2], ["A4", 1], ["B4", 1],
-      ["C5", 1], ["B4", 1], ["A4", 1], ["G4", 1], ["F#4", 2],
-      ["G4", 1], ["C5", 1], ["B4", 2], ["A4", 1.5], ["G4", 0.5], ["G4", 4],
-    ],
-    bass: [
-      ["R", 1], ["G2", 4], ["D3", 4], ["G3", 4], ["G2", 2], ["E3", 2],
-      ["B2", 2], ["C3", 2], ["D3", 4], ["A2", 2], ["D3", 4],
-      ["G2", 4], ["C3", 4], ["D3", 4], ["D3", 3],
-      ["G2", 4], ["D3", 2], ["G2", 2], ["C3", 4],
-      ["D3", 4], ["G2", 2], ["C3", 2], ["D3", 4], ["G2", 4],
-    ],
-  },
-  {
-    id: "away-in-a-manger",
-    title: "Away in a Manger",
-    subtitle: "Khúc hát ru mùa đông êm dịu",
-    bpm: 78,
-    timbre: "musicbox",
-    melody: [
-      ["C4", 1],
-      ["F4", 1], ["F4", 0.5], ["G4", 0.5], ["F4", 1],
-      ["F4", 0.5], ["E4", 0.5], ["D4", 1], ["D4", 1],
-      ["E4", 0.5], ["F4", 0.5], ["G4", 1], ["G4", 1],
-      ["F4", 0.5], ["E4", 0.5], ["D4", 1], ["C4", 1],
-      ["C4", 1],
-      ["F4", 1], ["F4", 0.5], ["G4", 0.5], ["F4", 1],
-      ["F4", 0.5], ["E4", 0.5], ["D4", 1], ["D4", 1],
-      ["E4", 0.5], ["F4", 0.5], ["G4", 1], ["E4", 1],
-      ["C4", 1], ["F4", 2],
-      ["C5", 1],
-      ["C5", 1], ["Bb4", 1], ["A4", 1],
-      ["A4", 1], ["G4", 1], ["F4", 1],
-      ["G4", 1], ["F4", 1], ["D4", 1],
-      ["E4", 1], ["C4", 1], ["C4", 1],
-      ["F4", 1], ["F4", 0.5], ["G4", 0.5], ["F4", 1],
-      ["F4", 0.5], ["E4", 0.5], ["D4", 1], ["D4", 1],
-      ["E4", 0.5], ["F4", 0.5], ["G4", 1], ["E4", 1],
-      ["C4", 1], ["F4", 2],
-    ],
-    bass: [
-      ["R", 1],
-      ["F3", 3], ["Bb2", 3], ["C3", 3], ["F3", 3],
-      ["F3", 3], ["Bb2", 3], ["C3", 3], ["F3", 3],
-      ["F3", 3], ["C3", 3], ["Bb2", 3], ["C3", 3],
-      ["F3", 3], ["Bb2", 3], ["C3", 3], ["F3", 3],
-    ],
-  },
-  {
-    id: "o-christmas-tree",
-    title: "O Christmas Tree",
-    subtitle: "Cây thông Noel ấm áp (Rhodes)",
-    bpm: 84,
-    timbre: "rhodes",
-    melody: [
-      ["C4", 1],
-      ["F4", 0.75], ["F4", 0.25], ["F4", 1], ["G4", 1],
-      ["A4", 0.75], ["A4", 0.25], ["A4", 1.5], ["A4", 0.5],
-      ["G4", 0.5], ["A4", 0.5], ["Bb4", 1], ["E4", 1],
-      ["G4", 1], ["F4", 1], ["C4", 1],
-      ["F4", 0.75], ["F4", 0.25], ["F4", 1], ["G4", 1],
-      ["A4", 0.75], ["A4", 0.25], ["A4", 1.5], ["A4", 0.5],
-      ["G4", 0.5], ["A4", 0.5], ["Bb4", 1], ["E4", 1],
-      ["G4", 1], ["F4", 1], ["C5", 1],
-      ["C5", 0.5], ["A4", 0.5], ["D5", 1.5], ["C5", 0.5],
-      ["C5", 0.5], ["Bb4", 0.5], ["Bb4", 1.5], ["Bb4", 0.5],
-      ["Bb4", 0.5], ["G4", 0.5], ["C5", 1.5], ["Bb4", 0.5],
-      ["Bb4", 0.5], ["A4", 0.5], ["A4", 1], ["C4", 1],
-      ["F4", 0.75], ["F4", 0.25], ["F4", 1], ["G4", 1],
-      ["A4", 0.75], ["A4", 0.25], ["A4", 1.5], ["A4", 0.5],
-      ["G4", 0.5], ["A4", 0.5], ["Bb4", 1], ["E4", 1],
-      ["G4", 1], ["F4", 2],
-    ],
-    bass: [
-      ["R", 1],
-      ["F3", 3], ["F3", 3], ["C3", 3], ["F3", 3],
-      ["F3", 3], ["F3", 3], ["C3", 3], ["F3", 3],
-      ["F3", 3], ["Bb2", 3], ["C3", 3], ["F3", 3],
-      ["F3", 3], ["F3", 3], ["C3", 3], ["F3", 3],
-    ],
-  },
-  {
-    id: "angels-we-have-heard",
-    title: "Angels We Have Heard on High",
-    subtitle: "Tiếng chuông ngân vang đêm tuyết",
-    bpm: 102,
-    timbre: "celesta",
-    melody: [
-      ["A4", 1], ["A4", 1], ["A4", 1], ["C5", 1],
-      ["C5", 1.5], ["Bb4", 0.5], ["A4", 2],
-      ["A4", 1], ["G4", 1], ["A4", 1], ["C5", 1],
-      ["A4", 1.5], ["G4", 0.5], ["F4", 2],
-      ["A4", 1], ["A4", 1], ["A4", 1], ["C5", 1],
-      ["C5", 1.5], ["Bb4", 0.5], ["A4", 2],
-      ["A4", 1], ["G4", 1], ["A4", 1], ["C5", 1],
-      ["A4", 1.5], ["G4", 0.5], ["F4", 2],
-      ["C5", 1], ["D5", 0.5], ["C5", 0.5], ["Bb4", 0.5], ["A4", 0.5], ["Bb4", 1],
-      ["C5", 0.5], ["Bb4", 0.5], ["A4", 0.5], ["G4", 0.5], ["A4", 1],
-      ["Bb4", 0.5], ["A4", 0.5], ["G4", 0.5], ["F4", 0.5], ["G4", 2], ["C4", 1],
-      ["F4", 1], ["G4", 1], ["A4", 1], ["Bb4", 1], ["A4", 2], ["G4", 2], ["F4", 3],
-    ],
-    bass: [
-      ["F3", 4], ["C3", 4], ["F3", 2], ["C3", 2], ["F3", 4],
-      ["F3", 4], ["C3", 4], ["F3", 2], ["C3", 2], ["F3", 4],
-      ["F3", 2], ["Bb2", 2], ["C3", 2], ["F3", 2],
-      ["Bb2", 2], ["C3", 2], ["F3", 2], ["C3", 2], ["F3", 4],
-    ],
-  },
-  {
-    id: "greensleeves",
-    title: "What Child Is This? (Greensleeves)",
-    subtitle: "Giai điệu cổ điển sâu lắng",
-    bpm: 78,
-    timbre: "piano",
-    melody: [
-      ["E4", 1],
-      ["G4", 2], ["A4", 1], ["B4", 1.5], ["C5", 0.5], ["B4", 1],
-      ["A4", 2], ["F#4", 1], ["D4", 1.5], ["E4", 0.5], ["F#4", 1],
-      ["G4", 2], ["E4", 1], ["E4", 1.5], ["D#4", 0.5], ["E4", 1],
-      ["F#4", 2], ["D#4", 1], ["B3", 2], ["E4", 1],
-      ["G4", 2], ["A4", 1], ["B4", 1.5], ["C5", 0.5], ["B4", 1],
-      ["A4", 2], ["F#4", 1], ["D4", 1.5], ["E4", 0.5], ["F#4", 1],
-      ["G4", 1.5], ["F#4", 0.5], ["E4", 1], ["D#4", 1.5], ["C#4", 0.5], ["D#4", 1],
-      ["E4", 3], ["E4", 3],
-      ["D5", 3], ["D5", 1.5], ["C5", 0.5], ["B4", 1],
-      ["A4", 2], ["F#4", 1], ["D4", 1.5], ["E4", 0.5], ["F#4", 1],
-      ["G4", 2], ["E4", 1], ["E4", 1.5], ["D#4", 0.5], ["E4", 1],
-      ["F#4", 2], ["D#4", 1], ["B3", 3],
-      ["D5", 3], ["D5", 1.5], ["C5", 0.5], ["B4", 1],
-      ["A4", 2], ["F#4", 1], ["D4", 1.5], ["E4", 0.5], ["F#4", 1],
-      ["G4", 1.5], ["F#4", 0.5], ["E4", 1], ["D#4", 1.5], ["C#4", 0.5], ["D#4", 1],
-      ["E4", 3], ["E4", 3],
-    ],
-    bass: [
-      ["R", 1],
-      ["E3", 3], ["G3", 3], ["D3", 3], ["D3", 3],
-      ["E3", 3], ["E3", 3], ["B2", 3], ["B2", 3],
-      ["E3", 3], ["G3", 3], ["D3", 3], ["D3", 3],
-      ["E3", 3], ["B2", 3], ["E3", 6],
-      ["G3", 3], ["G3", 3], ["D3", 3], ["D3", 3],
-      ["E3", 3], ["E3", 3], ["B2", 3], ["B2", 3],
-      ["G3", 3], ["G3", 3], ["D3", 3], ["D3", 3],
-      ["E3", 3], ["B2", 3], ["E3", 6],
-    ],
-  },
-  {
-    id: "god-rest-ye-merry",
-    title: "God Rest Ye Merry, Gentlemen",
-    subtitle: "Hòa âm Lo-Fi Giáng Sinh ấm",
-    bpm: 100,
-    timbre: "rhodes",
-    melody: [
-      ["E4", 1],
-      ["E4", 1], ["B4", 1], ["B4", 1], ["A4", 1],
-      ["G4", 1], ["F#4", 1], ["E4", 1], ["D4", 1],
-      ["E4", 1], ["F#4", 1], ["G4", 1], ["A4", 1], ["B4", 3], ["E4", 1],
-      ["E4", 1], ["B4", 1], ["B4", 1], ["A4", 1],
-      ["G4", 1], ["F#4", 1], ["E4", 1], ["D4", 1],
-      ["E4", 1], ["F#4", 1], ["G4", 1], ["A4", 1], ["B4", 3], ["B4", 1],
-      ["C5", 1], ["A4", 1], ["B4", 1], ["C5", 1],
-      ["D5", 1], ["E5", 1], ["B4", 1], ["A4", 1],
-      ["G4", 1], ["E4", 1], ["F#4", 1], ["G4", 1], ["A4", 2],
-      ["G4", 1], ["A4", 1], ["B4", 2], ["C5", 1], ["B4", 1],
-      ["B4", 1], ["A4", 1], ["G4", 1], ["F#4", 1], ["E4", 2],
-      ["G4", 0.5], ["F#4", 0.5], ["E4", 1], ["A4", 2],
-      ["G4", 1], ["A4", 1], ["B4", 1], ["C5", 1], ["D5", 1], ["E5", 1],
-      ["B4", 1], ["A4", 1], ["G4", 1], ["F#4", 1], ["E4", 3],
-    ],
-    bass: [
-      ["R", 1],
-      ["E3", 4], ["C3", 2], ["D3", 2], ["E3", 4], ["B2", 4],
-      ["E3", 4], ["C3", 2], ["D3", 2], ["E3", 4], ["B2", 4],
-      ["A2", 4], ["G2", 4], ["E3", 4], ["A2", 4],
-      ["E3", 4], ["D3", 2], ["E3", 2], ["A2", 4],
-      ["G2", 4], ["B2", 4], ["E3", 4],
-    ],
-  },
-  {
-    id: "carol-of-the-bells",
-    title: "Carol of the Bells",
-    subtitle: "Vũ khúc chuông pha lê",
-    bpm: 120,
-    timbre: "celesta",
-    melody: [
-      ["G4", 1], ["F#4", 0.5], ["G4", 0.5], ["E4", 1],
-      ["G4", 1], ["F#4", 0.5], ["G4", 0.5], ["E4", 1],
-      ["G4", 1], ["F#4", 0.5], ["G4", 0.5], ["E4", 1],
-      ["G4", 1], ["F#4", 0.5], ["G4", 0.5], ["E4", 1],
-      ["B4", 1], ["A4", 0.5], ["B4", 0.5], ["G4", 1],
-      ["B4", 1], ["A4", 0.5], ["B4", 0.5], ["G4", 1],
-      ["B4", 1], ["A4", 0.5], ["B4", 0.5], ["G4", 1],
-      ["B4", 1], ["A4", 0.5], ["B4", 0.5], ["G4", 1],
-      ["E5", 1], ["D5", 0.5], ["C5", 0.5], ["B4", 1],
-      ["D5", 1], ["C5", 0.5], ["B4", 0.5], ["A4", 1],
-      ["C5", 1], ["B4", 0.5], ["A4", 0.5], ["G4", 1],
-      ["A4", 1], ["G4", 0.5], ["A4", 0.5], ["E4", 1],
-      ["B3", 0.5], ["C#4", 0.5], ["D#4", 0.5], ["E4", 0.5], ["F#4", 0.5], ["G4", 0.5],
-      ["A4", 0.5], ["B4", 0.5], ["C5", 1], ["B4", 1],
-      ["G4", 1], ["F#4", 0.5], ["G4", 0.5], ["E4", 1],
-      ["G4", 1], ["F#4", 0.5], ["G4", 0.5], ["E4", 2],
-    ],
-    bass: [
-      ["E3", 3], ["D3", 3], ["C3", 3], ["B2", 3],
-      ["E3", 3], ["D3", 3], ["C3", 3], ["B2", 3],
-      ["A2", 3], ["D3", 3], ["G2", 3], ["E3", 3],
-      ["B2", 3], ["B2", 3], ["E3", 3], ["E3", 4],
-    ],
-  },
-  {
-    id: "good-king-wenceslas",
-    title: "Good King Wenceslas",
-    subtitle: "Bước chân mùa đông vui tươi",
-    bpm: 108,
-    timbre: "piano",
-    melody: [
-      ["C5", 1], ["C5", 1], ["C5", 1], ["D5", 1],
-      ["C5", 1], ["C5", 1], ["G4", 2],
-      ["A4", 1], ["G4", 1], ["A4", 1], ["B4", 1],
-      ["C5", 2], ["C5", 2],
-      ["C5", 1], ["C5", 1], ["C5", 1], ["D5", 1],
-      ["C5", 1], ["C5", 1], ["G4", 2],
-      ["A4", 1], ["G4", 1], ["A4", 1], ["B4", 1],
-      ["C5", 2], ["C5", 2],
-      ["G5", 1], ["F5", 1], ["E5", 1], ["D5", 1],
-      ["E5", 1], ["D5", 1], ["C5", 2],
-      ["A4", 1], ["G4", 1], ["A4", 1], ["B4", 1],
-      ["C5", 2], ["C5", 2],
-      ["G4", 1], ["G4", 1], ["A4", 1], ["B4", 1],
-      ["C5", 1], ["C5", 1], ["G4", 2],
-      ["A4", 1], ["G4", 1], ["A4", 1], ["B4", 1],
-      ["C5", 2], ["F4", 2], ["C5", 4],
-    ],
-    bass: [
-      ["C3", 2], ["G2", 2], ["C3", 2], ["G2", 2],
-      ["F3", 2], ["G2", 2], ["C3", 4],
-      ["C3", 2], ["G2", 2], ["C3", 2], ["G2", 2],
-      ["F3", 2], ["G2", 2], ["C3", 4],
-      ["C3", 2], ["G2", 2], ["A2", 2], ["E3", 2],
-      ["F3", 2], ["G2", 2], ["C3", 4],
-      ["G2", 2], ["D3", 2], ["C3", 2], ["G2", 2],
-      ["F3", 2], ["G2", 2], ["C3", 2], ["F3", 2], ["C3", 4],
-    ],
-  },
-  {
-    id: "we-three-kings",
-    title: "We Three Kings",
-    subtitle: "Hành trình dưới ánh sao đêm",
-    bpm: 88,
-    timbre: "strings",
-    melody: [
-      ["B4", 2], ["A4", 1], ["G4", 2], ["E4", 1],
-      ["F#4", 1], ["G4", 1], ["F#4", 1], ["E4", 3],
-      ["B4", 2], ["A4", 1], ["G4", 2], ["E4", 1],
-      ["F#4", 1], ["G4", 1], ["F#4", 1], ["E4", 3],
-      ["G4", 2], ["G4", 1], ["A4", 2], ["A4", 1],
-      ["B4", 2], ["B4", 1], ["D5", 1], ["C5", 1], ["B4", 1],
-      ["A4", 1], ["B4", 1], ["A4", 1], ["G4", 2], ["F#4", 1], ["E4", 3],
-      ["F#4", 3], ["A4", 3],
-      ["G4", 2], ["G4", 1], ["G4", 2], ["D4", 1],
-      ["G4", 2], ["E4", 1], ["G4", 3],
-      ["G4", 2], ["G4", 1], ["G4", 2], ["D4", 1],
-      ["G4", 2], ["E4", 1], ["G4", 3],
-      ["G4", 2], ["G4", 1], ["A4", 2], ["B4", 1],
-      ["C5", 2], ["B4", 1], ["A4", 2], ["B4", 1],
-      ["G4", 2], ["G4", 1], ["G4", 2], ["D4", 1],
-      ["G4", 2], ["E4", 1], ["G4", 3],
-    ],
-    bass: [
-      ["E3", 3], ["E3", 3], ["B2", 3], ["E3", 3],
-      ["E3", 3], ["E3", 3], ["B2", 3], ["E3", 3],
-      ["G2", 3], ["D3", 3], ["G2", 3], ["G2", 3],
-      ["D3", 3], ["B2", 3], ["E3", 3],
-      ["D3", 3], ["D3", 3],
-      ["G2", 3], ["D3", 3], ["C3", 3], ["G2", 3],
-      ["G2", 3], ["D3", 3], ["C3", 3], ["G2", 3],
-      ["G2", 3], ["D3", 3], ["C3", 3], ["D3", 3],
-      ["G2", 3], ["D3", 3], ["C3", 3], ["G2", 3],
-    ],
-  },
-  {
-    id: "midnight-clear",
-    title: "It Came Upon the Midnight Clear",
-    subtitle: "Bầu trời nửa đêm tĩnh lặng",
-    bpm: 80,
-    timbre: "musicbox",
-    melody: [
-      ["F4", 1],
-      ["D5", 2], ["A4", 1], ["C5", 1], ["Bb4", 1], ["G4", 1],
-      ["F4", 2], ["G4", 1], ["F4", 2], ["F4", 1],
-      ["G4", 1], ["A4", 1], ["Bb4", 1], ["Bb4", 1], ["C5", 1], ["D5", 1],
-      ["C5", 5], ["F4", 1],
-      ["D5", 2], ["A4", 1], ["C5", 1], ["Bb4", 1], ["G4", 1],
-      ["F4", 2], ["G4", 1], ["F4", 2], ["F4", 1],
-      ["G4", 2], ["G4", 1], ["A4", 1], ["G4", 1], ["F4", 1],
-      ["Bb4", 5], ["D5", 1],
-      ["D5", 2], ["D4", 1], ["D4", 1], ["E4", 1], ["F#4", 1],
-      ["G4", 2], ["A4", 1], ["Bb4", 2], ["D5", 1],
-      ["C5", 1], ["Bb4", 1], ["A4", 1], ["G4", 2], ["C5", 1],
-      ["A4", 5], ["F4", 1],
-      ["D5", 2], ["A4", 1], ["C5", 1], ["Bb4", 1], ["G4", 1],
-      ["F4", 2], ["G4", 1], ["F4", 2], ["F4", 1],
-      ["G4", 2], ["G4", 1], ["A4", 1], ["G4", 1], ["F4", 1],
-      ["Bb4", 6],
-    ],
-    bass: [
-      ["R", 1],
-      ["Bb2", 3], ["Eb3", 3], ["Bb2", 3], ["Bb2", 3],
-      ["Eb3", 3], ["C3", 3], ["F3", 6],
-      ["Bb2", 3], ["Eb3", 3], ["Bb2", 3], ["Bb2", 3],
-      ["Eb3", 3], ["F3", 3], ["Bb2", 6],
-      ["D3", 3], ["D3", 3], ["G2", 3], ["G2", 3],
-      ["C3", 3], ["C3", 3], ["F3", 6],
-      ["Bb2", 3], ["Eb3", 3], ["Bb2", 3], ["Bb2", 3],
-      ["Eb3", 3], ["F3", 3], ["Bb2", 6],
-    ],
-  },
-  {
-    id: "little-town-bethlehem",
-    title: "O Little Town of Bethlehem",
-    subtitle: "Thị trấn nhỏ đêm tuyết rơi",
-    bpm: 78,
-    timbre: "rhodes",
-    melody: [
-      ["A4", 1],
-      ["A4", 1], ["A4", 1], ["G#4", 1], ["A4", 1],
-      ["C5", 1], ["Bb4", 1], ["D4", 1], ["G4", 1],
-      ["F4", 1], ["E4", 0.5], ["F4", 0.5], ["G4", 1], ["C4", 1],
-      ["A4", 3], ["A4", 1],
-      ["A4", 1], ["A4", 1], ["D5", 1], ["C5", 1],
-      ["C5", 1], ["Bb4", 1], ["D4", 1], ["G4", 1],
-      ["F4", 1], ["E4", 0.5], ["F4", 0.5], ["A4", 1], ["G4", 1],
-      ["F4", 3], ["A4", 1],
-      ["A4", 1], ["A4", 1], ["G4", 1], ["F4", 1],
-      ["E4", 3], ["E4", 1],
-      ["E4", 1], ["D4", 1], ["E4", 1], ["F4", 1],
-      ["G4", 3], ["A4", 1],
-      ["A4", 1], ["A4", 1], ["G#4", 1], ["A4", 1],
-      ["D5", 1], ["C5", 1], ["D4", 1], ["Bb4", 1],
-      ["A4", 1], ["F4", 0.5], ["G4", 0.5], ["A4", 1], ["G4", 1],
-      ["F4", 4],
-    ],
-    bass: [
-      ["R", 1],
-      ["F3", 4], ["Bb2", 4], ["C3", 4], ["F3", 4],
-      ["F3", 4], ["Bb2", 4], ["C3", 4], ["F3", 4],
-      ["D3", 4], ["A2", 4], ["Bb2", 4], ["C3", 4],
-      ["F3", 4], ["Bb2", 4], ["C3", 4], ["F3", 4],
-    ],
-  },
-  {
-    id: "auld-lang-syne",
-    title: "Auld Lang Syne",
-    subtitle: "Khúc giao mùa cuối năm",
-    bpm: 76,
-    timbre: "piano",
-    melody: [
-      ["C4", 1],
-      ["F4", 1.5], ["F4", 0.5], ["F4", 1], ["A4", 1],
-      ["G4", 1.5], ["F4", 0.5], ["G4", 1], ["A4", 1],
-      ["F4", 1.5], ["F4", 0.5], ["A4", 1], ["C5", 1],
-      ["D5", 3], ["D5", 1],
-      ["C5", 1.5], ["A4", 0.5], ["A4", 1], ["F4", 1],
-      ["G4", 1.5], ["F4", 0.5], ["G4", 1], ["A4", 1],
-      ["F4", 1.5], ["D4", 0.5], ["D4", 1], ["C4", 1],
-      ["F4", 3], ["D5", 1],
-      ["C5", 1.5], ["A4", 0.5], ["A4", 1], ["F4", 1],
-      ["G4", 1.5], ["F4", 0.5], ["G4", 1], ["D5", 1],
-      ["C5", 1.5], ["A4", 0.5], ["A4", 1], ["C5", 1],
-      ["D5", 3], ["D5", 1],
-      ["C5", 1.5], ["A4", 0.5], ["A4", 1], ["F4", 1],
-      ["G4", 1.5], ["F4", 0.5], ["G4", 1], ["A4", 1],
-      ["F4", 1.5], ["D4", 0.5], ["D4", 1], ["C4", 1],
-      ["F4", 4],
-    ],
-    bass: [
-      ["R", 1],
-      ["F3", 4], ["C3", 4], ["F3", 4], ["Bb2", 4],
-      ["F3", 4], ["C3", 4], ["Bb2", 2], ["C3", 2], ["F3", 4],
-      ["F3", 4], ["C3", 4], ["F3", 4], ["Bb2", 4],
-      ["F3", 4], ["C3", 4], ["Bb2", 2], ["C3", 2], ["F3", 4],
-    ],
-  },
-  {
-    id: "snowfall-lullaby",
-    title: "Snowfall Lullaby",
-    subtitle: "Tuyết rơi nhẹ bên khung cửa",
-    bpm: 70,
-    timbre: "musicbox",
-    melody: [
-      ["E5", 1.5], ["D5", 0.5], ["C5", 1], ["G4", 1],
-      ["A4", 1.5], ["G4", 0.5], ["E4", 2],
-      ["F4", 1], ["G4", 1], ["A4", 1], ["C5", 1],
-      ["B4", 2], ["G4", 2],
-      ["E5", 1.5], ["D5", 0.5], ["C5", 1], ["A4", 1],
-      ["G4", 1.5], ["E4", 0.5], ["C4", 2],
-      ["D4", 1], ["E4", 1], ["G4", 1], ["E4", 1],
-      ["C4", 4],
-    ],
-    bass: [
-      ["C3", 2], ["G3", 2], ["A2", 2], ["E3", 2],
-      ["F3", 2], ["C3", 2], ["G2", 2], ["D3", 2],
-      ["C3", 2], ["A2", 2], ["E3", 2], ["C3", 2],
-      ["G2", 2], ["G3", 2], ["C3", 4],
-    ],
-  },
-  {
-    id: "fireplace-waltz",
-    title: "Fireplace Waltz",
-    subtitle: "Điệu Valse ấm áp bên lò sưởi",
-    bpm: 84,
-    timbre: "rhodes",
-    melody: [
-      ["G4", 1], ["B4", 1], ["D5", 1],
-      ["C5", 2], ["A4", 1],
-      ["B4", 1], ["G4", 1], ["E4", 1],
-      ["D4", 3],
-      ["E4", 1], ["G4", 1], ["C5", 1],
-      ["B4", 2], ["G4", 1],
-      ["A4", 1], ["F#4", 1], ["D4", 1],
-      ["G4", 3],
-      ["D5", 1], ["C5", 1], ["B4", 1],
-      ["E5", 2], ["C5", 1],
-      ["B4", 1], ["A4", 1], ["G4", 1],
-      ["A4", 3],
-      ["G4", 1], ["A4", 1], ["B4", 1],
-      ["C5", 2], ["A4", 1],
-      ["G4", 1], ["F#4", 1], ["A4", 1],
-      ["G4", 3],
-    ],
-    bass: [
-      ["G2", 1], ["D3", 2], ["D3", 1], ["A3", 2],
-      ["E3", 1], ["B3", 2], ["B2", 1], ["F#3", 2],
-      ["C3", 1], ["G3", 2], ["G2", 1], ["D3", 2],
-      ["D3", 1], ["A3", 2], ["G2", 3],
-      ["G2", 1], ["D3", 2], ["C3", 1], ["G3", 2],
-      ["G2", 1], ["D3", 2], ["D3", 3],
-      ["E3", 1], ["B3", 2], ["A2", 1], ["E3", 2],
-      ["D3", 3], ["G2", 3],
-    ],
+    artist: "Michael Bublé",
+    src: "/audio/christmas/18-silent-night.mp3",
+    durationSec: 230,
   },
 ];
 
-const CHAPTER_THEMES: ReadonlyArray<{
-  chapter: string;
-  timbreOverride?: InstrumentTimbre;
-}> = [
-  { chapter: "Phần 1 · Chuông Ấm Đêm Đông" },
-  { chapter: "Phần 2 · Bên Lò Sưởi Êm Dịu", timbreOverride: "rhodes" },
-  { chapter: "Phần 3 · Ánh Sao Tuyết Trắng", timbreOverride: "strings" },
-];
-
-export const TARGET_PLAYLIST_SECONDS = 3 * 60 * 60; // 10,800 seconds = 3 hours
-
-/**
- * Builds a curated 3-hour (10,800s) multi-song Christmas instrumental playlist
- * spanning all 22 songs across 3 atmospheric chapters.
- */
-export function buildThreeHourPlaylist(): PlaylistTrack[] {
-  const tracks: PlaylistTrack[] = [];
-  let totalSec = 0;
-  let chapterIdx = 0;
-  let songOffset = 0;
-  let seq = 0;
-
-  while (totalSec < TARGET_PLAYLIST_SECONDS) {
-    const song = CHRISTMAS_SONGS[songOffset % CHRISTMAS_SONGS.length];
-    const theme = CHAPTER_THEMES[chapterIdx % CHAPTER_THEMES.length];
-    const melodyBeats = sumBeats(song.melody);
-    const singleCycleSec = (melodyBeats / song.bpm) * 60;
-
-    // Aim for ~3.5 to 4.5 minutes per track (4-7 cycles)
-    let cycles = Math.max(3, Math.round(230 / singleCycleSec));
-    let durationSec = Math.round(cycles * singleCycleSec);
-
-    const remaining = TARGET_PLAYLIST_SECONDS - totalSec;
-    if (remaining <= singleCycleSec * 1.5 && tracks.length > 0) {
-      // Extend the last track by 1 cycle or trim final track to land cleanly on 3:00:00
-      durationSec = remaining;
-      cycles = Math.max(1, Math.ceil(remaining / singleCycleSec));
-    } else if (totalSec + durationSec > TARGET_PLAYLIST_SECONDS) {
-      durationSec = remaining;
-      cycles = Math.max(1, Math.ceil(remaining / singleCycleSec));
-    }
-
-    tracks.push({
-      uid: `${song.id}-${seq}`,
-      song,
-      chapter: theme.chapter,
-      timbre: theme.timbreOverride ?? song.timbre,
-      durationSec,
-      cycles,
-    });
-
-    totalSec += durationSec;
-    seq += 1;
-    songOffset += 1;
-    if (songOffset % CHRISTMAS_SONGS.length === 0) {
-      chapterIdx += 1;
-    }
-  }
-
-  return tracks;
+export function getSongsForPlaylist(preset: PlaylistPresetId): ChristmasSong[] {
+  const source = preset === "ballad" ? BALLAD_CHRISTMAS_SONGS : UPBEAT_CHRISTMAS_SONGS;
+  return source.map((song) => ({ ...song }));
 }
 
 export function formatDurationHms(totalSeconds: number): string {

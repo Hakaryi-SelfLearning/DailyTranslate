@@ -52,7 +52,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(31, 41, 55, 0.45);
+  background: var(--color-backdrop);
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
@@ -124,7 +124,7 @@ dialog::backdrop {
 }
 
 .btn-amber:hover:not(:disabled) {
-  background: #FDE68A;
+  background: var(--color-amber-hover);
 }
 
 .btn-outline {
@@ -141,7 +141,7 @@ dialog::backdrop {
 .btn-danger-outline {
   background: var(--color-surface);
   color: var(--color-danger);
-  border-color: #FCA5A5;
+  border-color: var(--color-danger-border);
 }
 
 .btn-danger-outline:hover:not(:disabled) {
@@ -174,19 +174,19 @@ dialog::backdrop {
 .badge-success {
   background: var(--color-success-soft);
   color: var(--color-success);
-  border-color: #86EFAC;
+  border-color: var(--color-success-border);
 }
 
 .badge-danger {
   background: var(--color-danger-soft);
   color: var(--color-danger);
-  border-color: #FCA5A5;
+  border-color: var(--color-danger-border);
 }
 
 .badge-neutral {
-  background: #F3F4F6;
+  background: var(--color-neutral-soft);
   color: var(--color-text-muted);
-  border-color: #D1D5DB;
+  border-color: var(--color-neutral-border);
 }
 
 /* Navbar */
@@ -194,7 +194,7 @@ dialog::backdrop {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--color-navbar-bg);
   backdrop-filter: blur(8px);
   border-bottom: 2px solid var(--color-primary-soft);
 }
@@ -317,7 +317,7 @@ dialog::backdrop {
 
 .hint-card {
   background: var(--color-surface-amber);
-  border: 1px solid #FDE68A;
+  border: 1px solid var(--color-hint-border);
   border-radius: var(--radius-md);
   padding: 12px 14px;
   margin-bottom: 10px;
@@ -335,7 +335,7 @@ dialog::backdrop {
   display: block;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.875rem;
-  background: #FFFFFF;
+  background: var(--color-code-bg);
   border: 1px dashed var(--color-primary-border);
   color: var(--color-primary-hover);
   padding: 8px 10px;
@@ -377,7 +377,7 @@ dialog::backdrop {
   padding: 8px 10px;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
-  background: #F9FAFB;
+  background: var(--color-step-bg);
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--color-text-muted);
@@ -449,7 +449,7 @@ dialog::backdrop {
   gap: 14px;
   padding: 10px 16px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, #FFF7ED 0%, #FEF3C7 100%);
+  background: var(--color-mascot-bg);
   border: 1.5px solid var(--color-primary-border);
   margin-bottom: 16px;
 }
@@ -459,7 +459,7 @@ dialog::backdrop {
 }
 
 .cat-speech-bubble {
-  background: #FFFFFF;
+  background: var(--color-surface);
   border: 1px solid var(--color-primary-border);
   border-radius: var(--radius-md);
   padding: 10px 14px;
@@ -486,7 +486,7 @@ dialog::backdrop {
   height: 44px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border);
-  background: #FFFFFF;
+  background: var(--color-surface);
   font-size: 0.7rem;
   font-weight: 700;
   color: var(--color-text-muted);
@@ -517,7 +517,7 @@ dialog.streak-dialog:modal {
   background: var(--color-surface);
   border: 2px solid var(--color-primary-border);
   border-radius: var(--radius-lg);
-  padding: 18px 20px 20px;
+  padding: 14px 18px 16px;
   box-shadow: var(--shadow-lg);
 }
 
@@ -526,7 +526,7 @@ dialog.streak-dialog:modal {
   justify-content: space-between;
   align-items: center;
   padding: 10px 14px;
-  margin: -18px -20px 14px;
+  margin: -14px -18px 12px;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: linear-gradient(135deg, var(--color-primary), #F59E0B);
   color: #FFFFFF;
@@ -601,10 +601,11 @@ dialog.streak-dialog:modal {
 
 .calendar-cell {
   position: relative;
-  height: 44px;
+  height: 38px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border);
-  background: #FFFFFF;
+  background: var(--color-surface);
+  color: var(--color-text);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -714,13 +715,13 @@ dialog.streak-dialog:modal {
 
 .sentence-focus-item {
   text-align: left;
-  background: #E5E7EB;
-  border: 1.5px solid #D1D5DB;
+  background: var(--color-focus-idle-bg);
+  border: 1.5px solid var(--color-focus-idle-border);
   border-radius: var(--radius-sm);
   padding: 10px 12px;
   font-size: 1rem;
   line-height: 1.7;
-  color: #4B5563;
+  color: var(--color-focus-idle-text);
   opacity: 0.78;
   transition: all 0.15s ease;
 }
@@ -731,8 +732,8 @@ dialog.streak-dialog:modal {
 }
 
 .sentence-focus-item.done {
-  background: #ECFDF5;
-  border-color: #6EE7B7;
+  background: var(--color-done-bg);
+  border-color: var(--color-done-border);
   color: var(--color-text);
   opacity: 1;
 }
@@ -750,11 +751,11 @@ dialog.streak-dialog:modal {
   margin-top: 6px;
   padding: 6px 10px;
   border-radius: 6px;
-  background: #FFFFFF;
-  border: 1px solid #A7F3D0;
+  background: var(--color-done-answer-bg);
+  border: 1px solid var(--color-done-answer-border);
   font-size: 0.86rem;
   font-weight: 500;
-  color: #065F46;
+  color: var(--color-done-answer-text);
 }
 
 /* TTS Control Bar */
@@ -768,7 +769,7 @@ dialog.streak-dialog:modal {
   margin-bottom: 14px;
   border-radius: var(--radius-md);
   background: var(--color-surface-amber);
-  border: 1px solid #FDE68A;
+  border: 1px solid var(--color-hint-border);
 }
 
 /* Analytics Progress Bars */
@@ -777,13 +778,13 @@ dialog.streak-dialog:modal {
   height: 12px;
   border-radius: var(--radius-pill);
   overflow: hidden;
-  background: #F3F4F6;
+  background: var(--color-neutral-soft);
 }
 
 .analytics-bar-track {
   height: 8px;
   border-radius: var(--radius-pill);
-  background: #F3F4F6;
+  background: var(--color-neutral-soft);
   overflow: hidden;
 }
 
@@ -794,7 +795,7 @@ dialog.streak-dialog:modal {
 
 .analytics-bar-fill-flu {
   height: 100%;
-  background: #F59E0B;
+  background: var(--color-yellow-border);
 }
 
 /* Evaluation Frame with Hugging Cat */
@@ -807,7 +808,7 @@ dialog.streak-dialog:modal {
   border: 2px solid var(--color-primary-border);
   border-radius: var(--radius-lg);
   padding: 22px 16px 16px;
-  background: linear-gradient(180deg, #FFFBF5 0%, #FFFFFF 100%);
+  background: var(--color-eval-bg);
   box-shadow: var(--shadow-md);
 }
 
@@ -825,7 +826,7 @@ dialog.streak-dialog:modal {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  background: linear-gradient(135deg, #FFFFFF 0%, #FFF7ED 100%);
+  background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-surface-warm) 100%);
   border: 1px solid var(--color-primary-border);
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-lg);
@@ -835,7 +836,7 @@ dialog.streak-dialog:modal {
 .xmas-panel {
   width: 356px;
   max-width: calc(100vw - 24px);
-  background: linear-gradient(180deg, #FFFDF9 0%, #FFFFFF 100%);
+  background: var(--color-surface);
   border: 1px solid var(--color-primary-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
@@ -971,8 +972,8 @@ dialog.streak-dialog:modal {
 }
 
 .xmas-now-playing {
-  background: linear-gradient(135deg, #FFF7ED 0%, #FEF2F2 100%);
-  border: 1px solid #FED7AA;
+  background: var(--color-surface-warm);
+  border: 1px solid var(--color-primary-border);
   border-radius: var(--radius-md);
   padding: 10px 12px;
 }
@@ -988,7 +989,7 @@ dialog.streak-dialog:modal {
 .xmas-chapter {
   font-size: 0.7rem;
   font-weight: 600;
-  color: #B91C1C;
+  color: var(--color-danger);
 }
 
 .xmas-timbre-pill {
@@ -996,7 +997,7 @@ dialog.streak-dialog:modal {
   font-weight: 600;
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  background: #FFFFFF;
+  background: var(--color-surface);
   color: var(--color-amber);
   border: 1px solid var(--color-yellow-border);
 }
@@ -1170,5 +1171,1001 @@ dialog.streak-dialog:modal {
 @media (prefers-reduced-motion: reduce) {
   .xmas-spin {
     animation: none;
+  }
+}
+
+
+/* =========================================================
+   Three.js 3D Floating Background & Spatial Glass Depth
+   ========================================================= */
+.three-bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--color-three-bg);
+}
+
+.three-bg-aurora {
+  position: absolute;
+  inset: -15%;
+  background:
+    radial-gradient(42% 38% at 18% 22%, rgba(251, 146, 60, 0.22), transparent 70%),
+    radial-gradient(38% 36% at 84% 25%, rgba(250, 204, 21, 0.2), transparent 72%),
+    radial-gradient(45% 40% at 55% 84%, rgba(253, 186, 116, 0.24), transparent 72%);
+  filter: blur(28px);
+}
+
+:root[data-theme="dark"] .three-bg-aurora {
+  background:
+    radial-gradient(42% 38% at 18% 22%, rgba(251, 146, 60, 0.14), transparent 70%),
+    radial-gradient(38% 36% at 84% 25%, rgba(251, 191, 36, 0.12), transparent 72%),
+    radial-gradient(45% 40% at 55% 84%, rgba(249, 115, 22, 0.12), transparent 72%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .three-bg-aurora {
+    animation: aurora-drift 18s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes aurora-drift {
+  0% {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(2%, 2%, 0) scale(1.05);
+  }
+}
+
+.three-bg-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.three-bg-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.three-bg-toggle {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-primary-border);
+  background: var(--color-card-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--color-amber);
+  font-size: 0.78rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-md);
+  transition: transform 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.three-bg-toggle:hover {
+  background: var(--color-surface-warm);
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-2px);
+}
+
+/* Spatial floating depth for existing UI */
+.app-shell {
+  position: relative;
+  z-index: 1;
+}
+
+.navbar {
+  background: var(--color-navbar-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-sm);
+}
+
+.card {
+  background: var(--color-card-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--color-card-border);
+  box-shadow: var(--color-card-shadow);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--color-card-shadow-hover);
+  }
+}
+
+
+/* =========================================================
+   3D Bookshelf & Animated Open-Book Modal
+   ========================================================= */
+.bookshelf-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.bookshelf-row {
+  position: relative;
+  padding: 12px 12px 0;
+}
+
+.bookshelf-books {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 18px;
+  align-items: end;
+  padding: 0 10px;
+  perspective: 1100px;
+}
+
+@media (max-width: 1080px) {
+  .bookshelf-books {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .bookshelf-books {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.book-slot {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.book-3d {
+  position: relative;
+  width: 100%;
+  max-width: 220px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  transform-style: preserve-3d;
+  cursor: pointer;
+}
+
+.book-3d-cover {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  padding: 16px 16px 14px 22px;
+  border-radius: 4px 12px 12px 4px;
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    6px 10px 20px rgba(39, 39, 42, 0.22);
+  overflow: hidden;
+}
+
+.book-3d-spine {
+  position: absolute;
+  left: -8px;
+  top: 3px;
+  bottom: 3px;
+  width: 12px;
+  border-radius: 5px 0 0 5px;
+  transform: rotateY(-55deg);
+  transform-origin: right center;
+  box-shadow: inset -2px 0 4px rgba(0, 0, 0, 0.28);
+  z-index: 1;
+}
+
+.book-3d-pages {
+  position: absolute;
+  right: -7px;
+  top: 6px;
+  bottom: 6px;
+  width: 10px;
+  border-radius: 0 4px 4px 0;
+  background: repeating-linear-gradient(
+    90deg,
+    #fffdf7 0px,
+    #fffdf7 2px,
+    #f3e8d2 2px,
+    #f3e8d2 3px
+  );
+  box-shadow: 2px 3px 8px rgba(0, 0, 0, 0.14);
+  z-index: 1;
+}
+
+.book-3d-foil-band {
+  position: absolute;
+  left: 10px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.book-3d-top-row {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.book-3d-status {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  line-height: 1.25;
+}
+
+.book-3d-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.38;
+  margin: 12px 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+.book-3d-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.76rem;
+  opacity: 0.92;
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  padding-top: 8px;
+}
+
+.book-3d-source {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.book-3d-words {
+  opacity: 0.85;
+}
+
+.book-delete-btn {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 4;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(24, 24, 27, 0.42);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+
+.book-slot:hover .book-delete-btn,
+.book-slot:focus-within .book-delete-btn {
+  opacity: 1;
+}
+
+.book-delete-btn:hover {
+  background: var(--color-danger);
+  transform: scale(1.08);
+}
+
+.bookshelf-plank {
+  height: 16px;
+  margin-top: -2px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #d97706 0%, #b45309 45%, #78350f 100%);
+  box-shadow:
+    inset 0 2px 2px rgba(254, 243, 199, 0.4),
+    0 10px 18px rgba(120, 53, 15, 0.22);
+}
+
+/* Open Book Modal */
+.book-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(24, 24, 27, 0.52);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  perspective: 1600px;
+}
+
+.open-book-stage {
+  position: relative;
+  width: 100%;
+  max-width: 860px;
+  transform-style: preserve-3d;
+}
+
+.open-book-flip-cover {
+  position: absolute;
+  inset: 0;
+  width: 50%;
+  left: 50%;
+  border-radius: 6px 14px 14px 6px;
+  transform-origin: left center;
+  z-index: 5;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.2rem;
+  text-align: center;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+}
+
+.open-book-flip-label {
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+.open-book-spread {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 14px 1.25fr;
+  background: #fffdf7;
+  border: 6px solid #9a3412;
+  border-radius: 14px;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.35),
+    inset 0 0 36px rgba(217, 119, 6, 0.08);
+  overflow: hidden;
+  max-height: 82vh;
+}
+
+.open-book-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.open-book-close:hover {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.open-book-page {
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+}
+
+.open-book-page-left {
+  background: linear-gradient(90deg, #fffdf7 88%, #f5ebd6 100%);
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.open-book-gutter {
+  background: linear-gradient(
+    90deg,
+    rgba(120, 53, 15, 0.18) 0%,
+    rgba(120, 53, 15, 0.34) 50%,
+    rgba(120, 53, 15, 0.16) 100%
+  );
+}
+
+.open-book-page-right {
+  background: linear-gradient(270deg, #fffdf7 90%, #f5ebd6 100%);
+  overflow: hidden;
+}
+
+.open-book-ribbon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+}
+
+.open-book-heading {
+  margin: 0;
+  font-size: 1.28rem;
+  line-height: 1.35;
+  color: var(--color-text);
+}
+
+.open-book-meta-list {
+  display: grid;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+  padding: 12px 14px;
+  background: rgba(255, 247, 237, 0.75);
+  border: 1px solid var(--color-primary-soft);
+  border-radius: var(--radius-md);
+}
+
+.open-book-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.open-book-content-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--color-amber);
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--color-primary-border);
+}
+
+.open-book-content-body {
+  overflow-y: auto;
+  max-height: 54vh;
+  padding-right: 6px;
+  font-size: 0.98rem;
+  line-height: 1.8;
+  color: var(--color-text);
+  white-space: pre-wrap;
+}
+
+@media (max-width: 760px) {
+  .open-book-spread {
+    grid-template-columns: 1fr;
+    max-height: 88vh;
+    overflow-y: auto;
+  }
+
+  .open-book-gutter,
+  .open-book-flip-cover {
+    display: none;
+  }
+
+  .open-book-page-left,
+  .open-book-page-right {
+    background: #fffdf7;
+  }
+}
+
+.xmas-playlist-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.xmas-preset-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.xmas-preset-pill:hover {
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
+}
+
+.xmas-preset-pill--active {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
+}
+
+/* =========================================================
+   Streak Wall Calendar: open/close, stamp, tear-off flip
+   ========================================================= */
+.streak-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 16px;
+  background: var(--color-backdrop);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  overflow-y: auto;
+}
+
+.streak-fly-layer {
+  width: 100%;
+  max-width: 520px;
+  margin: auto;
+}
+
+.streak-swing-layer {
+  position: relative;
+}
+
+.calendar-page-stack {
+  position: relative;
+  perspective: 1200px;
+  padding-top: 14px;
+}
+
+/* Paper sheets peeking underneath to suggest a tear-off block */
+.calendar-page-stack::before,
+.calendar-page-stack::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -5px;
+  height: 10px;
+  border-radius: 0 0 10px 10px;
+  background: #fffaf0;
+  border: 1px solid var(--color-primary-soft);
+  border-top: none;
+  z-index: 0;
+}
+
+.calendar-page-stack::after {
+  left: 12px;
+  right: 12px;
+  bottom: -9px;
+  background: #fff4e0;
+}
+
+.calendar-spiral {
+  position: absolute;
+  top: 2px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  justify-content: space-between;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.calendar-spiral-ring {
+  width: 9px;
+  height: 18px;
+  border-radius: 6px;
+  border: 2.5px solid #a8a29e;
+  border-bottom-color: #78716c;
+  background: transparent;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.6);
+}
+
+.calendar-page {
+  position: relative;
+  z-index: 2;
+  background: var(--color-surface);
+  border: 1px solid var(--color-primary-soft);
+  border-radius: 10px;
+  padding: 14px 10px 10px;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  box-shadow: var(--shadow-sm);
+  will-change: transform;
+}
+
+:root[data-theme="dark"] .calendar-page-stack::before {
+  background: #221E1A;
+  border-color: var(--color-border);
+}
+
+:root[data-theme="dark"] .calendar-page-stack::after {
+  background: #1B1815;
+  border-color: var(--color-border);
+}
+
+:root[data-theme="dark"] .open-book-spread {
+  background: #1E1B18;
+  border-color: #7C2D12;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), inset 0 0 36px rgba(251, 146, 60, 0.06);
+}
+
+:root[data-theme="dark"] .open-book-page-left {
+  background: linear-gradient(90deg, #1E1B18 88%, #26211D 100%);
+}
+
+:root[data-theme="dark"] .open-book-page-right {
+  background: linear-gradient(270deg, #1E1B18 90%, #26211D 100%);
+}
+
+:root[data-theme="dark"] .open-book-close {
+  background: var(--color-surface-warm);
+  color: var(--color-text);
+  border-color: var(--color-border);
+}
+
+:root[data-theme="dark"] .open-book-meta-list {
+  background: var(--color-surface-warm);
+  border-color: var(--color-border);
+}
+
+:root[data-theme="dark"] .book-3d-pages {
+  background: repeating-linear-gradient(
+    90deg,
+    #d6cfc4 0px,
+    #d6cfc4 2px,
+    #b5aa99 2px,
+    #b5aa99 3px
+  );
+}
+
+:root[data-theme="dark"] .bookshelf-plank {
+  background: linear-gradient(180deg, #92400E 0%, #78350F 45%, #451A03 100%);
+  box-shadow:
+    inset 0 2px 2px rgba(251, 191, 36, 0.2),
+    0 10px 18px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 760px) {
+  :root[data-theme="dark"] .open-book-page-left,
+  :root[data-theme="dark"] .open-book-page-right {
+    background: #1E1B18;
+  }
+}
+
+.calendar-cell {
+  overflow: visible;
+}
+
+.calendar-paw--inked {
+  color: #dc2626;
+  filter: drop-shadow(0 0 1px rgba(220, 38, 38, 0.35));
+}
+
+.ink-splash {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.ink-drop {
+  position: absolute;
+  border-radius: 50%;
+  background: #dc2626;
+}
+
+.wood-stamp {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  margin-left: -17px;
+  width: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 10;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.22));
+}
+
+.wood-stamp-knob {
+  width: 22px;
+  height: 18px;
+  border-radius: 50% 50% 40% 40%;
+  background: radial-gradient(circle at 35% 30%, #fcd9a8, #b45309 75%);
+}
+
+.wood-stamp-neck {
+  width: 12px;
+  height: 16px;
+  margin-top: -3px;
+  background: linear-gradient(90deg, #92400e, #d97706 50%, #92400e);
+}
+
+.wood-stamp-base {
+  width: 34px;
+  height: 14px;
+  border-radius: 4px 4px 3px 3px;
+  background: linear-gradient(180deg, #c2410c, #7c2d12);
+  border-bottom: 3px solid #dc2626;
+  display: grid;
+  place-items: center;
+  color: rgba(254, 226, 226, 0.6);
+  overflow: hidden;
+}
+
+.wood-stamp-base svg {
+  transform: scale(0.7);
+}
+
+
+/* =========================================================
+   Christmas Winter Wonderland Scene Overlay
+   ========================================================= */
+.xmas-scene {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.xmas-stars {
+  position: absolute;
+  inset: 0;
+}
+
+.xmas-star {
+  position: absolute;
+  color: #fde68a;
+  opacity: 0.72;
+  filter: drop-shadow(0 0 6px rgba(253, 224, 71, 0.75));
+}
+
+.xmas-scene--light .xmas-star {
+  color: #f59e0b;
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .xmas-star {
+    animation: xmas-twinkle 3.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes xmas-twinkle {
+  0% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0.95;
+    transform: scale(1.15);
+  }
+}
+
+/* Ánh trăng sáng */
+.xmas-moon-wrap {
+  position: absolute;
+  top: 72px;
+  right: 38px;
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+}
+
+.xmas-moon-halo {
+  position: absolute;
+  inset: -34px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(254, 240, 138, 0.55) 0%,
+    rgba(253, 224, 71, 0.22) 45%,
+    transparent 72%
+  );
+}
+
+.xmas-scene--light .xmas-moon-halo {
+  background: radial-gradient(
+    circle,
+    rgba(253, 224, 71, 0.42) 0%,
+    rgba(251, 191, 36, 0.16) 45%,
+    transparent 72%
+  );
+}
+
+.xmas-moon {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  filter: drop-shadow(0 0 18px rgba(254, 240, 138, 0.78));
+}
+
+/* Ông già Noel & cỗ xe tuần lộc */
+.xmas-santa-track {
+  position: absolute;
+  top: 78px;
+  left: 0;
+  width: 260px;
+  opacity: 0.92;
+  transform: translate3d(-280px, 0, 0);
+}
+
+.xmas-santa-sleigh {
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.28));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .xmas-santa-track {
+    animation: xmas-santa-fly 28s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-santa-track {
+    transform: translate3d(18vw, 0, 0);
+  }
+}
+
+@keyframes xmas-santa-fly {
+  0% {
+    transform: translate3d(-280px, 14px, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(52vw, -10px, 0) rotate(1.5deg);
+  }
+  100% {
+    transform: translate3d(calc(100vw + 60px), 10px, 0) rotate(-1.5deg);
+  }
+}
+
+/* Ngôi nhà tuyết + cây thông nhỏ góc dưới trái */
+.xmas-left-village {
+  position: absolute;
+  left: 8px;
+  bottom: 54px;
+  width: 225px;
+  opacity: 0.94;
+}
+
+.xmas-cabin-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.2));
+}
+
+/* Khói ống khói */
+.xmas-smoke {
+  position: absolute;
+  left: 118px;
+  top: 22px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(248, 250, 252, 0.7);
+  filter: blur(2px);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .xmas-smoke--1 {
+    animation: xmas-smoke-rise 4.2s ease-out infinite;
+  }
+  .xmas-smoke--2 {
+    animation: xmas-smoke-rise 4.2s ease-out 1.4s infinite;
+  }
+  .xmas-smoke--3 {
+    animation: xmas-smoke-rise 4.2s ease-out 2.8s infinite;
+  }
+}
+
+@keyframes xmas-smoke-rise {
+  0% {
+    opacity: 0.75;
+    transform: translate3d(0, 0, 0) scale(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(18px, -46px, 0) scale(2.1);
+  }
+}
+
+/* Cây thông lớn + Người tuyết góc dưới phải */
+.xmas-right-corner {
+  position: absolute;
+  right: 12px;
+  bottom: 82px;
+  width: 205px;
+  opacity: 0.95;
+}
+
+.xmas-tree-snowman-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.2));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .xmas-bulb--1 {
+    animation: xmas-bulb-pulse 2.2s ease-in-out infinite alternate;
+  }
+  .xmas-bulb--2 {
+    animation: xmas-bulb-pulse 2.6s ease-in-out 0.7s infinite alternate;
+  }
+  .xmas-bulb--3 {
+    animation: xmas-bulb-pulse 3s ease-in-out 1.3s infinite alternate;
+  }
+  .xmas-snowman-bob {
+    transform-origin: 36px 96px;
+    animation: xmas-snowman-sway 4s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes xmas-bulb-pulse {
+  0% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes xmas-snowman-sway {
+  0% {
+    transform: translate(18px, 76px) rotate(-1.5deg);
+  }
+  100% {
+    transform: translate(18px, 73px) rotate(1.5deg);
+  }
+}
+
+@media (max-width: 1120px) {
+  .xmas-left-village,
+  .xmas-right-corner {
+    opacity: 0.55;
+    transform: scale(0.82);
+    transform-origin: bottom;
+  }
+}
+
+@media (max-width: 768px) {
+  .xmas-left-village,
+  .xmas-right-corner {
+    display: none;
+  }
+  .xmas-moon-wrap {
+    top: 66px;
+    right: 14px;
+    width: 68px;
+    height: 68px;
+  }
+  .xmas-moon {
+    width: 58px;
+    height: 58px;
   }
 }

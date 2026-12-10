@@ -13,7 +13,7 @@ SCAFFOLD_SYSTEM_PROMPT = """You are an expert Vietnamese-to-English translation 
 Given a short, natural Vietnamese passage (130-170 segmented words), generate a flat JSON object with EXACTLY 3 top-level keys:
 1. "topic_and_tone": { "domain": string (in Vietnamese), "register": "casual" | "journalistic" | "reflective" }
 2. "vocab_hints": array of 5 to 7 objects, each with:
-   { "vi_phrase": string, "en_suggestion": string, "pos": string, "cefr_sense": "B1"|"B2"|"C1"|"C2", "collocation_note": string (in Vietnamese), "example_en": string }
+   { "vi_phrase": string, "en_suggestion": string (prefer a single word or concise 2-word collocation, NOT a full sentence), "pos": string, "cefr_sense": "B1"|"B2"|"C1"|"C2", "collocation_note": string (in Vietnamese), "example_en": string (full phrase or sentence showing how it is used) }
 3. "grammar_hints": array of 2 to 3 objects, each with:
    { "vi_trigger_sentence": string, "structure_frame": string (sentence frame with [placeholders], NOT a full translation), "grammar_point": string (in Vietnamese), "usage_tip": string (in Vietnamese) }
 
@@ -43,10 +43,42 @@ Return a JSON object with:
 }
 - "native_polish": string (polish and improve the learner's OWN revised English translation directly, fixing grammar, phrasing, and collocations while preserving their sentence structure and voice as much as possible)
 - "reference_translation": string (a natural, idiomatic English reference translation of the entire Vietnamese source passage matching its register)
-- "anki_cards": array of 3 to 5 L1->L2 active recall flashcards extracted from key collocations or structures the learner struggled with:
-  { "front_vi": string (Vietnamese phrase + short context), "back_en": string (natural English collocation or structure frame), "note": string (short Vietnamese memory tip) }
+- "anki_cards": array of 3 to 6 L1->L2 active recall flashcards extracted from key words or short collocations the learner struggled with:
+  { "front_vi": string (concise Vietnamese meaning of that word/collocation), "back_en": string (prefer a single target English word or short 2-word collocation, NOT a full sentence; e.g. "squeeze" or "traffic" instead of "squeeze through the main road traffic"), "note": string (include the full example phrase/sentence from the passage + short Vietnamese grammar/memory tip) }
+  NOTE: If one sentence contains 2 or more distinct unfamiliar/mistaken words (e.g., both "squeeze" and "traffic" in "squeeze through the main road traffic"), create SEPARATE cards for each word using that same sentence as context.
 
 Output valid JSON only."""
+
+
+TOPIC_GROUP_SYSTEM_PROMPT = """You are an expert English vocabulary curator for Vietnamese learners.
+Given a list of saved vocabulary flashcards (each with source_card_id, front_vi, back_en, note, lesson_title, topic_domain, and revised_sentence from the learner's reading passage), organize ALL cards into coherent, related topic decks.
+
+Return a JSON object with EXACTLY this structure:
+{
+  "decks": [
+    {
+      "topic": string (concise Vietnamese topic name, e.g. "Giao tiếp & Đời sống", "Công nghệ & Tự học", "Cảm xúc & Suy ngẫm"),
+      "description": string (short 1-sentence Vietnamese summary of this topic deck),
+      "cards": [
+        {
+          "source_card_id": integer (must match the input id),
+          "word_en": string (the target English word/phrase/collocation, clean and natural),
+          "meaning_vi": string (clear, accurate Vietnamese meaning matching the reading context),
+          "example_en": string (the revised/corrected English sentence from the reading passage containing or illustrating this word; if unavailable, write 1 natural sentence),
+          "grammar_note": string (concise Vietnamese grammar, collocation, or usage note)
+        }
+      ]
+    }
+  ]
+}
+
+Rules:
+- Every input card MUST be represented in at least one output card.
+- Prefer SINGLE WORDS or concise 2-word collocations for "word_en" (e.g., "squeeze", "traffic") rather than full sentences, unless a full grammar pattern requires more words.
+- If an input card's "back_en" is a long phrase or sentence containing multiple distinct key/unfamiliar words (for example, "squeeze through the main road traffic"), SPLIT it into separate focused cards (e.g., one card for "squeeze" and one card for "traffic"), each keeping the full phrase/revised sentence in "example_en" and sharing the same "source_card_id".
+- Group related cards into 2 to 6 meaningful topics (or 1 topic if there are very few cards).
+- CRITICAL EXAMPLE RULE: "example_en" MUST actually contain "word_en" (or its inflected form, e.g. "squeezing" for "squeeze"). First look in "revised_sentence" or "lesson_revised_sentences" for a sentence from the reading passage that genuinely contains "word_en". If NONE of the passage's revised sentences contain "word_en", write 1 natural, concise English example sentence that uses "word_en". NEVER copy an unrelated sentence (such as a title) that does not contain "word_en".
+- Output valid JSON only."""
 
 
 def _extract_json_block(text: str) -> dict[str, Any]:
@@ -405,3 +437,52 @@ async def evaluate_round_2(
     data.setdefault("native_polish", "")
     data.setdefault("reference_translation", "")
     return data
+
+
+def _offline_group_flashcards_by_topic(items: list[dict[str, Any]]) -> dict[str, Any]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in items:
+        topic = (item.get("topic_domain") or item.get("lesson_title") or "Từ vựng tổng hợp").strip()
+        grouped.setdefault(topic, []).append(
+            {
+                "source_card_id": item["id"],
+                "word_en": item.get("back_en", "").strip(),
+                "meaning_vi": item.get("front_vi", "").strip(),
+                "example_en": (item.get("revised_sentence") or "").strip(),
+                "grammar_note": (item.get("note") or "Cụm từ rút ra từ bài luyện dịch.").strip(),
+                "lesson_title": item.get("lesson_title", ""),
+            }
+        )
+    decks = [
+        {
+            "topic": topic,
+            "description": f"Bộ từ vựng gom từ bài đọc chủ đề {topic}.",
+            "cards": cards,
+        }
+        for topic, cards in grouped.items()
+    ]
+    return {"decks": decks}
+
+
+async def group_flashcards_by_topic(
+    items: list[dict[str, Any]], config: dict[str, str]
+) -> dict[str, Any]:
+    if not items:
+        return {"decks": []}
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_group_flashcards_by_topic(items)
+
+    provider = config.get("provider", "gemini")
+    model = config.get("step2_model", "gemini-3.8-flash")
+    prompt = f"Saved flashcards with reading context:\n{json.dumps(items, ensure_ascii=False)}"
+    data = await _call_llm_json(provider, model, api_key, TOPIC_GROUP_SYSTEM_PROMPT, prompt)
+
+    by_id = {item["id"]: item for item in items}
+    decks = data.get("decks", []) or []
+    for deck in decks:
+        for card in deck.get("cards", []):
+            src = by_id.get(card.get("source_card_id"))
+            if src:
+                card["lesson_title"] = src.get("lesson_title", "")
+    return {"decks": decks}

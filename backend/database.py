@@ -102,6 +102,8 @@ def init_db(db_path: str | None = None) -> None:
             "api_key": "",
             "anki_url": os.environ.get("ANKI_DEFAULT_URL", "http://127.0.0.1:8765"),
             "anki_deck": "DailyTranslate::FSRS",
+            "supabase_url": "",
+            "supabase_key": "",
         }
         for k, v in default_settings.items():
             conn.execute(

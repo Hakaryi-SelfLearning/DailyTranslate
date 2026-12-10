@@ -1,0 +1,135 @@
+/* ===========================================================================
+   Chips — DailyTranslate adapted Pin UI tactile 3D chips (no Web Audio).
+   =========================================================================== */
+
+.pchips {
+  --pchips-edge: 4px;
+  --pchips-face-top: var(--color-surface, #ffffff);
+  --pchips-face-bottom: var(--color-surface-warm, #fff7ed);
+  --pchips-ink: var(--color-text, #27272a);
+  --pchips-lip: var(--color-primary-border, #fdba74);
+  --pchips-border: var(--color-border, #e5e7eb);
+  --pchips-on-top: var(--color-primary, #ea580c);
+  --pchips-on-bottom: var(--color-primary-hover, #c2410c);
+  --pchips-on-ink: #ffffff;
+  --pchips-on-lip: #9a3412;
+  --pchips-focus: var(--color-primary, #ea580c);
+
+  display: inline-block;
+  max-width: 100%;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+
+.pchips--sm {
+  --pchips-edge: 3px;
+}
+
+:root[data-theme="dark"] .pchips,
+.pchips[data-theme="dark"] {
+  --pchips-face-top: var(--color-surface-warm, #26211d);
+  --pchips-face-bottom: var(--color-surface, #1e1b18);
+  --pchips-ink: var(--color-text, #f5f5f4);
+  --pchips-lip: #443c35;
+  --pchips-border: var(--color-border, #332d28);
+  --pchips-on-top: #fb923c;
+  --pchips-on-bottom: #f97316;
+  --pchips-on-ink: #141210;
+  --pchips-on-lip: #9a3412;
+  --pchips-focus: #fb923c;
+}
+
+.pchips__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: var(--pchips-edge);
+}
+
+.pchips__chip {
+  --lift: var(--pchips-edge);
+
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 13px;
+  border: 1px solid var(--pchips-border);
+  border-radius: var(--radius-pill, 999px);
+  background: linear-gradient(180deg, var(--pchips-face-top) 0%, var(--pchips-face-bottom) 100%);
+  color: var(--pchips-ink);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    0 var(--lift) 0 0 var(--pchips-lip),
+    0 calc(var(--lift) + 3px) 8px -3px rgba(180, 83, 9, 0.14);
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.15s ease;
+}
+
+.pchips--sm .pchips__chip {
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  gap: 5px;
+}
+
+.pchips__chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pchips__chip:focus-visible {
+  outline: 2px solid var(--pchips-focus);
+  outline-offset: 3px;
+}
+
+.pchips__chip[data-selected="true"] {
+  --lift: 1px;
+  border-color: var(--pchips-on-bottom);
+  background: linear-gradient(180deg, var(--pchips-on-top) 0%, var(--pchips-on-bottom) 100%);
+  color: var(--pchips-on-ink);
+  box-shadow:
+    0 1px 0 0 var(--pchips-on-lip),
+    0 2px 6px rgba(234, 88, 12, 0.22);
+}
+
+.pchips__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pchips__label {
+  display: inline-block;
+}
+
+.pchips__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.08);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.pchips__chip[data-selected="true"] .pchips__badge {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pchips__chip {
+    transition: none;
+  }
+}

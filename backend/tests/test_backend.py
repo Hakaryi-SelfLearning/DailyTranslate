@@ -142,6 +142,20 @@ def test_quick_flashcard_and_analytics():
     assert fc_resp.status_code == 200
     assert fc_resp.json()["back_en"] == "feel a weight lift off my mind"
 
+    # Duplicate flashcard (case-insensitive) should return existing card with already_exists=True
+    fc_dup = client.post(
+        "/api/flashcards",
+        json={
+            "lesson_id": lesson_id,
+            "front_vi": "nhẹ nhõm",
+            "back_en": "Feel A Weight Lift Off My Mind",
+            "note": "",
+        },
+    )
+    assert fc_dup.status_code == 200
+    assert fc_dup.json()["already_exists"] is True
+    assert fc_dup.json()["id"] == fc_resp.json()["id"]
+
     # Round 1 Diagnose (single sentence mode)
     r1_sent = client.post(
         f"/api/lessons/{lesson_id}/diagnose",
