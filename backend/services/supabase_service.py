@@ -1,0 +1,183 @@
+import re
+import unicodedata
+from datetime import datetime, timezone
+from typing import Any
+import httpx
+
+
+def _clean_url(url: str) -> str:
+    return url.strip().rstrip("/")
+
+
+def slugify_topic(topic: str) -> str:
+    """Create a deterministic, ASCII slug for a topic deck ID."""
+    normalized = unicodedata.normalize("NFD", topic.lower().replace("đ", "d"))
+    ascii_only = "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_only).strip("-")
+    return f"topic-{slug or 'general'}"
+
+
+def _build_headers(supabase_key: str) -> dict[str, str]:
+    key = supabase_key.strip()
+    headers = {
+        "apikey": key,
+        "Content-Type": "application/json",
+    }
+    # Legacy JWT keys (eyJ...) require Authorization: Bearer; sb_publishable_/sb_secret_ work via apikey
+    if not key.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {key}"
+    return headers
+
+
+async def test_supabase_connection(supabase_url: str, supabase_key: str) -> dict[str, Any]:
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    if not url or not key:
+        return {
+            "connected": False,
+            "error": "Chưa cấu hình Supabase URL hoặc API Key.",
+        }
+
+    endpoint = f"{url}/rest/v1/dt_decks?select=id&limit=1"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(endpoint, headers=_build_headers(key))
+        if resp.status_code == 200:
+            return {"connected": True}
+        if resp.status_code in (401, 403):
+            if "42501" in resp.text or "Grant the required privileges" in resp.text:
+                return {
+                    "connected": False,
+                    "error": "Key đúng nhưng role anon chưa có quyền trên bảng dt_decks/dt_cards. Hãy chạy thêm lệnh GRANT ALL trong phần SQL của Cài đặt.",
+                }
+            return {"connected": False, "error": f"Supabase Key không hợp lệ hoặc thiếu quyền (RLS): {resp.text[:140]}"}
+        if resp.status_code == 404 or "dt_decks" in resp.text:
+            return {
+                "connected": False,
+                "error": "Đã kết nối Supabase nhưng chưa tạo bảng dt_decks / dt_cards. Hãy chạy SQL tạo bảng trong Cài đặt.",
+            }
+        return {"connected": False, "error": f"Supabase trả về HTTP {resp.status_code}: {resp.text[:160]}"}
+    except Exception as exc:
+        return {"connected": False, "error": f"Không thể kết nối Supabase: {exc}"}
+
+
+def _normalize_variants(word_en: str) -> set[str]:
+    """Extract normalized English phrase variants (stripping leading articles and splitting '/')."""
+    variants: set[str] = set()
+    for part in re.split(r"\s*/\s*", word_en.lower()):
+        cleaned = re.sub(r"[^a-z0-9\s'-]+", " ", part).strip()
+        cleaned = re.sub(r"\s+", " ", cleaned)
+        if not cleaned:
+            continue
+        variants.add(cleaned)
+        no_article = re.sub(r"^(?:a|an|the)\s+", "", cleaned).strip()
+        if no_article:
+            variants.add(no_article)
+    return variants
+
+
+async def push_decks_to_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    decks: list[dict[str, Any]],
+) -> dict[str, Any]:
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    if not url or not key:
+        raise ValueError("Chưa cấu hình Supabase URL hoặc API Key.")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    base_headers = _build_headers(key)
+
+    existing_variants: set[str] = set()
+    existing_card_ids: set[str] = set()
+    existing_deck_counts: dict[str, int] = {}
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        r_existing = await client.get(
+            f"{url}/rest/v1/dt_cards?select=id,deck_id,word_en",
+            headers=base_headers,
+        )
+        if r_existing.status_code == 200:
+            for row in r_existing.json():
+                if row.get("id"):
+                    existing_card_ids.add(str(row["id"]))
+                did = str(row.get("deck_id") or "")
+                if did:
+                    existing_deck_counts[did] = existing_deck_counts.get(did, 0) + 1
+                w = str(row.get("word_en") or "").strip()
+                if w:
+                    existing_variants.update(_normalize_variants(w))
+
+        deck_rows_map: dict[str, dict[str, Any]] = {}
+        card_rows: list[dict[str, Any]] = []
+        new_per_deck: dict[str, int] = {}
+
+        for deck in decks:
+            topic = str(deck.get("topic", "")).strip() or "Từ vựng tổng hợp"
+            deck_id = slugify_topic(topic)
+            cards = deck.get("cards", []) or []
+
+            for idx, card in enumerate(cards):
+                word_en = str(card.get("word_en", "")).strip()
+                if not word_en:
+                    continue
+                cand_variants = _normalize_variants(word_en)
+                if cand_variants and (cand_variants & existing_variants):
+                    continue
+
+                existing_variants.update(cand_variants)
+                word_slug = re.sub(r"[^a-z0-9]+", "-", word_en.lower()).strip("-")[:48] or f"item-{idx}"
+                card_id = f"card-{word_slug}"
+                suffix = 1
+                while card_id in existing_card_ids:
+                    suffix += 1
+                    card_id = f"card-{word_slug}-{suffix}"
+                existing_card_ids.add(card_id)
+
+                new_per_deck[deck_id] = new_per_deck.get(deck_id, 0) + 1
+                if deck_id not in deck_rows_map:
+                    deck_rows_map[deck_id] = {
+                        "id": deck_id,
+                        "title": topic,
+                        "description": str(deck.get("description", "")).strip(),
+                        "card_count": existing_deck_counts.get(deck_id, 0),
+                        "updated_at": now_iso,
+                    }
+
+                card_rows.append(
+                    {
+                        "id": card_id,
+                        "deck_id": deck_id,
+                        "word_en": word_en,
+                        "meaning_vi": str(card.get("meaning_vi", "")).strip(),
+                        "example_en": str(card.get("example_en", "")).strip(),
+                        "grammar_note": str(card.get("grammar_note", "")).strip(),
+                        "lesson_title": str(card.get("lesson_title", "")).strip(),
+                        "created_at": now_iso,
+                    }
+                )
+
+        for did, drow in deck_rows_map.items():
+            drow["card_count"] = existing_deck_counts.get(did, 0) + new_per_deck.get(did, 0)
+
+        deck_rows = list(deck_rows_map.values())
+        upsert_headers = {
+            **base_headers,
+            "Prefer": "resolution=merge-duplicates,return=minimal",
+        }
+
+        if deck_rows:
+            r_decks = await client.post(f"{url}/rest/v1/dt_decks", headers=upsert_headers, json=deck_rows)
+            if r_decks.status_code >= 400:
+                raise RuntimeError(f"Lỗi ghi dt_decks ({r_decks.status_code}): {r_decks.text[:200]}")
+
+        if card_rows:
+            r_cards = await client.post(f"{url}/rest/v1/dt_cards", headers=upsert_headers, json=card_rows)
+            if r_cards.status_code >= 400:
+                raise RuntimeError(f"Lỗi ghi dt_cards ({r_cards.status_code}): {r_cards.text[:200]}")
+
+    return {
+        "decks_synced": len(deck_rows),
+        "cards_synced": len(card_rows),
+    }

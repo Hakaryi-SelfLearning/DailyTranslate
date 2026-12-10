@@ -16,19 +16,11 @@ import {
   VolumeX,
 } from "lucide-react";
 import { christmasMusic, type MusicPlayerState, type RepeatMode } from "../audio/christmasMusicEngine";
-import { formatDurationHms, formatDurationMs, type InstrumentTimbre } from "../audio/christmasSongs";
-
-const TIMBRE_LABELS: Record<InstrumentTimbre, string> = {
-  celesta: "Chuông Celesta",
-  piano: "Piano Ấm",
-  musicbox: "Hộp Nhạc",
-  strings: "Dàn Dây Êm",
-  rhodes: "Rhodes Ấm",
-};
+import { formatDurationHms, formatDurationMs, PLAYLIST_PRESETS } from "../audio/christmasSongs";
 
 const REPEAT_LABELS: Record<RepeatMode, string> = {
-  "loop-all": "Lặp toàn bộ 3 tiếng",
-  session: "Phát đủ 1 vòng 3 tiếng",
+  "loop-all": "Lặp toàn bộ danh sách",
+  session: "Phát hết 1 lượt danh sách",
   "loop-one": "Lặp lại bài hiện tại",
 };
 
@@ -60,6 +52,7 @@ export function ChristmasMusicPlayer() {
 
   const {
     isPlaying,
+    playlistId,
     currentIndex,
     trackElapsedSec,
     sessionElapsedSec,
@@ -72,12 +65,13 @@ export function ChristmasMusicPlayer() {
     currentTrack,
   } = state;
 
+  const activePreset = PLAYLIST_PRESETS.find((p) => p.id === playlistId) ?? PLAYLIST_PRESETS[0];
   const sessionPct = totalSessionSec > 0 ? Math.min(100, (sessionElapsedSec / totalSessionSec) * 100) : 0;
 
   return (
     <aside
       className={`xmas-player ${expanded ? "xmas-player--expanded" : "xmas-player--mini"}`}
-      aria-label="Trình phát nhạc nền Giáng Sinh không lời 3 tiếng"
+      aria-label="Trình phát nhạc Giáng Sinh có lời"
     >
       {!expanded ? (
         <div className="xmas-mini-bar">
@@ -85,8 +79,8 @@ export function ChristmasMusicPlayer() {
             type="button"
             className="xmas-play-btn"
             onClick={() => christmasMusic.togglePlay()}
-            aria-label={isPlaying ? "Tạm dừng nhạc Giáng Sinh" : "Phát nhạc nền Giáng Sinh"}
-            title={isPlaying ? "Tạm dừng" : "Phát nhạc nền Giáng Sinh (3 tiếng)"}
+            aria-label={isPlaying ? "Tạm dừng nhạc Giáng Sinh" : "Phát nhạc Giáng Sinh"}
+            title={isPlaying ? "Tạm dừng" : "Phát nhạc Giáng Sinh có lời"}
           >
             {isPlaying ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
           </button>
@@ -96,17 +90,17 @@ export function ChristmasMusicPlayer() {
             className="xmas-mini-info"
             onClick={() => setExpanded(true)}
             aria-expanded={false}
-            title="Mở trình phát nhạc Giáng Sinh 3 tiếng"
+            title="Mở trình phát nhạc Giáng Sinh"
           >
             <div className="xmas-mini-title-row">
               <Snowflake size={13} className={isPlaying ? "xmas-spin" : ""} aria-hidden="true" />
-              <span className="xmas-mini-title">{currentTrack.song.title}</span>
+              <span className="xmas-mini-title">{currentTrack.title}</span>
             </div>
             <div className="xmas-mini-sub">
-              <span>{isPlaying ? "Đang phát nền" : "Nhạc Giáng Sinh 3h"}</span>
+              <span>{currentTrack.artist}</span>
               <span>•</span>
               <span className="xmas-tabular">
-                {formatDurationHms(sessionElapsedSec)} / {formatDurationHms(totalSessionSec)}
+                {formatDurationMs(trackElapsedSec)} / {formatDurationMs(currentTrack.durationSec)}
               </span>
             </div>
           </button>
@@ -149,9 +143,9 @@ export function ChristmasMusicPlayer() {
                 <Snowflake size={15} className={isPlaying ? "xmas-spin" : ""} />
               </span>
               <div>
-                <div className="xmas-panel-title">Nhạc Nền Giáng Sinh Không Lời</div>
+                <div className="xmas-panel-title">{activePreset.label}</div>
                 <div className="xmas-panel-sub">
-                  {tracks.length} bản phối • Tổng thời lượng 3 tiếng
+                  {tracks.length} bài hát • {activePreset.description}
                 </div>
               </div>
             </div>
@@ -162,7 +156,7 @@ export function ChristmasMusicPlayer() {
                 onClick={() => setShowPlaylist((v) => !v)}
                 aria-pressed={showPlaylist}
                 aria-label="Danh sách bài hát"
-                title="Xem danh sách phát 3 tiếng"
+                title="Xem danh sách phát"
               >
                 <ListMusic size={16} aria-hidden="true" />
               </button>
@@ -178,18 +172,32 @@ export function ChristmasMusicPlayer() {
             </div>
           </div>
 
+          <div className="xmas-playlist-switcher" role="group" aria-label="Chọn playlist nhạc Giáng Sinh">
+            {PLAYLIST_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className={`xmas-preset-pill ${playlistId === preset.id ? "xmas-preset-pill--active" : ""}`}
+                onClick={() => christmasMusic.setPlaylist(preset.id)}
+              >
+                <span>{preset.id === "upbeat" ? "🎉" : "❄️"}</span>
+                <span>{preset.label}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="xmas-now-playing">
             <div className="xmas-chapter-row">
-              <span className="xmas-chapter">{currentTrack.chapter}</span>
-              <span className="xmas-timbre-pill">{TIMBRE_LABELS[currentTrack.timbre]}</span>
+              <span className="xmas-chapter">
+                Bài {currentIndex + 1} / {tracks.length}
+              </span>
+              <span className="xmas-timbre-pill">Có lời</span>
             </div>
             <div className="xmas-track-title">
               <Music size={15} aria-hidden="true" />
-              <span>
-                {currentIndex + 1}. {currentTrack.song.title}
-              </span>
+              <span>{currentTrack.title}</span>
             </div>
-            <div className="xmas-track-sub">{currentTrack.song.subtitle}</div>
+            <div className="xmas-track-sub">{currentTrack.artist}</div>
           </div>
 
           <div className="xmas-progress-block">
@@ -289,9 +297,9 @@ export function ChristmasMusicPlayer() {
             </span>
           </div>
 
-          <div className="xmas-session-bar" title="Tiến độ tổng danh sách 3 tiếng">
+          <div className="xmas-session-bar" title="Tiến độ toàn bộ danh sách phát">
             <div className="xmas-session-label xmas-tabular">
-              <span>Tiến độ 3 tiếng</span>
+              <span>Tiến độ danh sách</span>
               <span>
                 {formatDurationHms(sessionElapsedSec)} / {formatDurationHms(totalSessionSec)}
               </span>
@@ -302,12 +310,12 @@ export function ChristmasMusicPlayer() {
           </div>
 
           {showPlaylist && (
-            <div className="xmas-playlist" role="list" aria-label="Danh sách phát 3 tiếng">
+            <div className="xmas-playlist" role="list" aria-label="Danh sách phát Giáng Sinh có lời">
               {tracks.map((track, idx) => {
                 const active = idx === currentIndex;
                 return (
                   <button
-                    key={track.uid}
+                    key={track.id}
                     type="button"
                     role="listitem"
                     className={`xmas-playlist-item ${active ? "xmas-playlist-item--active" : ""}`}
@@ -315,10 +323,8 @@ export function ChristmasMusicPlayer() {
                   >
                     <span className="xmas-playlist-idx xmas-tabular">{idx + 1}</span>
                     <span className="xmas-playlist-meta">
-                      <span className="xmas-playlist-name">{track.song.title}</span>
-                      <span className="xmas-playlist-desc">
-                        {TIMBRE_LABELS[track.timbre]} • {track.song.subtitle}
-                      </span>
+                      <span className="xmas-playlist-name">{track.title}</span>
+                      <span className="xmas-playlist-desc">{track.artist}</span>
                     </span>
                     <span className="xmas-playlist-dur xmas-tabular">{formatDurationMs(track.durationSec)}</span>
                   </button>

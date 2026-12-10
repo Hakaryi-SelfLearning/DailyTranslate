@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   AlertTriangle,
   Award,
   BookmarkCheck,
   BookmarkPlus,
   BookMarked,
+  BookOpen,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Eye,
   EyeOff,
-  Send,
+  Layers,
+  Sparkles,
   Square,
   UploadCloud,
   Volume2,
@@ -19,8 +22,12 @@ import {
 import { api } from "../api/client";
 import { HuggingFrameCat, PawBadgeIcon, ReadingCat, StudyCatMascot } from "../components/CartoonCats";
 import { FocusTimer } from "../components/FocusTimer";
+import { SolutionVocabText } from "../components/SolutionVocabText";
+import { Chips, LiquidTabs, PromptComposer, SlingSlider, TaskCard } from "../components/pin-ui";
 import type { Flashcard, Lesson, MqmError, ScoreSummary, StreakInfo } from "../types";
+import { alignSentenceByIndex } from "../utils/sentenceAlign";
 import { isTtsSupported, speakText, stopSpeaking } from "../utils/tts";
+import "./WorkspacePage.css";
 
 type ScaffoldingLevel = "full" | "vocab_only" | "hidden";
 
@@ -45,6 +52,7 @@ export function WorkspacePage({
   onRefreshStreak,
   onOpenCalendar,
 }: WorkspacePageProps) {
+  const reduced = useReducedMotion();
   const lesson = useMemo(
     () => lessons.find((l) => l.id === selectedLessonId) ?? lessons[0] ?? null,
     [lessons, selectedLessonId]
@@ -57,16 +65,24 @@ export function WorkspacePage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Feature 3: Sentence Focus Mode (default: sentence)
-  const [focusMode, setFocusMode] = useState<"paragraph" | "sentence">("sentence");
+  const [focusMode, setFocusMode] = useState<"paragraph" | "sentence">(() => {
+    try {
+      return localStorage.getItem("dt_focus_mode") === "paragraph" ? "paragraph" : "sentence";
+    } catch {
+      return "sentence";
+    }
+  });
   const [activeSentenceIdx, setActiveSentenceIdx] = useState(0);
 
   // Feature 1: TTS & Shadowing
   const [ttsLang, setTtsLang] = useState<"en-US" | "en-GB">("en-US");
   const [ttsRate, setTtsRate] = useState<number>(1.0);
-  const [isSpeakingDraft, setIsSpeakingDraft] = useState(false);
+  const [speakingTarget, setSpeakingTarget] = useState<"draft" | "polish" | "reference" | null>(null);
+  const isSpeakingDraft = speakingTarget === "draft";
 
-  // Feature 2: Quick Save Flashcards from hints
+  // Feature 2: Quick Save Flashcards from hints & generated solutions
   const [savedHintKeys, setSavedHintKeys] = useState<Record<string, boolean>>({});
+  const [savedFlashcards, setSavedFlashcards] = useState<Flashcard[]>([]);
   const [rightPaneTab, setRightPaneTab] = useState<"editor" | "history">("editor");
 
   // D2R state for current lesson (Step 2 only)
@@ -76,19 +92,10 @@ export function WorkspacePage({
     native_polish: string;
     reference_translation: string;
     saved_cards: Flashcard[];
+    fromParagraph?: boolean;
+    alignmentExact?: boolean;
   } | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
-
-  // Restore matching draft and Round 1 / Round 2 history for current lesson + mode + sentence
-  useEffect(() => {
-    if (!lesson) return;
-    setErrorMsg(null);
-    setSyncMessage(null);
-    setActiveSentenceIdx(0);
-    setSavedHintKeys({});
-    stopSpeaking();
-    setIsSpeakingDraft(false);
-  }, [lesson?.id]);
 
   const sentences = useMemo(() => {
     if (!lesson?.raw_text) return [];
@@ -97,6 +104,60 @@ export function WorkspacePage({
       .map((s) => s.trim())
       .filter(Boolean);
   }, [lesson?.raw_text]);
+
+  const lastSavedLessonRef = useRef<number | null>(null);
+
+  // Restore matching draft and Round 1 / Round 2 history for current lesson + mode + sentence
+  useEffect(() => {
+    if (!lesson) return;
+    setErrorMsg(null);
+    setSyncMessage(null);
+    setSavedHintKeys({});
+  }, [lesson?.id]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .listFlashcards()
+      .then((cards) => {
+        if (active) setSavedFlashcards(cards);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [lesson?.id]);
+
+  useEffect(() => {
+    stopSpeaking();
+    setSpeakingTarget(null);
+  }, [lesson?.id, focusMode, activeSentenceIdx]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("dt_focus_mode", focusMode);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [focusMode]);
+
+  useEffect(() => {
+    if (!lesson) return;
+    try {
+      if (lastSavedLessonRef.current !== lesson.id) {
+        const savedIdx = Number(localStorage.getItem(`dt_sentence_idx_${lesson.id}`));
+        const maxIdx = Math.max(0, sentences.length - 1);
+        const restoredIdx =
+          Number.isInteger(savedIdx) && savedIdx >= 0 ? Math.min(savedIdx, maxIdx) : 0;
+        lastSavedLessonRef.current = lesson.id;
+        setActiveSentenceIdx(restoredIdx);
+      } else {
+        localStorage.setItem(`dt_sentence_idx_${lesson.id}`, String(activeSentenceIdx));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [lesson?.id, activeSentenceIdx, sentences.length]);
 
   useEffect(() => {
     if (!lesson) return;
@@ -112,21 +173,73 @@ export function WorkspacePage({
         : `dt_draft_${lesson.id}`;
     const savedLocal = localStorage.getItem(storageKey);
     const latestMatch = matchingAttempts[matchingAttempts.length - 1];
-    setDraftText(savedLocal ?? latestMatch?.user_translation ?? "");
-
     const r2 = [...matchingAttempts].reverse().find((a) => a.round === 2);
 
-    setRound2Result(
-      r2
-        ? {
-            remaining_errors: r2.mqm_errors,
-            score: r2.score_summary,
-            native_polish: r2.native_polish || "",
-            reference_translation: r2.reference_translation || "",
-            saved_cards: [],
-          }
-        : null
+    if (r2 || focusMode === "paragraph") {
+      setDraftText(savedLocal ?? latestMatch?.user_translation ?? "");
+      setRound2Result(
+        r2
+          ? {
+              remaining_errors: r2.mqm_errors,
+              score: r2.score_summary,
+              native_polish: r2.native_polish || "",
+              reference_translation: r2.reference_translation || "",
+              saved_cards: [],
+              fromParagraph: false,
+            }
+          : null
+      );
+      return;
+    }
+
+    // Priority 2 (Sentence mode fallback): align completed full-paragraph Round 2 attempt per sentence
+    const paragraphR2 = [...lesson.attempts]
+      .reverse()
+      .find((a) => a.round === 2 && !(a.target_sentence ?? "").trim());
+
+    if (!paragraphR2) {
+      setDraftText(savedLocal ?? latestMatch?.user_translation ?? "");
+      setRound2Result(null);
+      return;
+    }
+
+    const alignedUser = alignSentenceByIndex(
+      paragraphR2.user_translation || "",
+      sentences.length,
+      activeSentenceIdx
     );
+    const alignedPolish = alignSentenceByIndex(
+      paragraphR2.native_polish || "",
+      sentences.length,
+      activeSentenceIdx
+    );
+    const alignedRef = alignSentenceByIndex(
+      paragraphR2.reference_translation || "",
+      sentences.length,
+      activeSentenceIdx
+    );
+
+    setDraftText(savedLocal ?? latestMatch?.user_translation ?? alignedUser.sentence);
+
+    const userSentLower = alignedUser.sentence.toLowerCase();
+    const matchedErrors = userSentLower
+      ? paragraphR2.mqm_errors.filter((err) => {
+          const span = (err.span_error || "").trim().toLowerCase();
+          return Boolean(span) && userSentLower.includes(span);
+        })
+      : [];
+
+    setRound2Result({
+      remaining_errors: matchedErrors,
+      score: paragraphR2.score_summary,
+      native_polish: alignedPolish.sentence,
+      reference_translation: alignedRef.sentence,
+      saved_cards: [],
+      fromParagraph: true,
+      alignmentExact:
+        (!paragraphR2.native_polish || alignedPolish.isExactMatch) &&
+        (!paragraphR2.reference_translation || alignedRef.isExactMatch),
+    });
   }, [lesson, focusMode, activeSentenceIdx, sentences]);
 
   const handleDraftChange = (val: string) => {
@@ -163,6 +276,57 @@ export function WorkspacePage({
     return items;
   }, [streak?.today]);
 
+  const focusTabItems = useMemo(
+    () => [
+      { id: "paragraph", label: "Cả đoạn" },
+      { id: "sentence", label: "Từng câu" },
+    ],
+    []
+  );
+
+  const hintTabItems = useMemo(() => {
+    const items = [
+      {
+        id: "vocab",
+        label: "Collocations & CEFR",
+        badge: lesson?.vocab_hints.length ?? 0,
+      },
+    ];
+    if (scaffoldingLevel === "full") {
+      items.push({
+        id: "grammar",
+        label: "Khung câu ngữ pháp",
+        badge: lesson?.grammar_hints.length ?? 0,
+      });
+    }
+    return items;
+  }, [lesson?.vocab_hints.length, lesson?.grammar_hints.length, scaffoldingLevel]);
+
+  const rightTabItems = useMemo(
+    () => [
+      { id: "editor", label: "Làm bài hiện tại" },
+      { id: "history", label: "Lịch sử đã sửa", badge: lesson?.attempts.length ?? 0 },
+    ],
+    [lesson?.attempts.length]
+  );
+
+  const scaffoldingChipItems = useMemo(
+    () => [
+      { id: "full", label: "Đầy đủ", icon: <Eye size={14} aria-hidden="true" /> },
+      { id: "vocab_only", label: "Chỉ từ vựng" },
+      { id: "hidden", label: "Thử thách", icon: <EyeOff size={14} aria-hidden="true" /> },
+    ],
+    []
+  );
+
+  const ttsLangChipItems = useMemo(
+    () => [
+      { id: "en-US", label: "Giọng Mỹ (US)" },
+      { id: "en-GB", label: "Giọng Anh (UK)" },
+    ],
+    []
+  );
+
   const currentStep = round2Result ? 2 : 1;
   const catMood = round2Result ? "celebrate" : "idle";
   const studiedSet = new Set(streak?.studied_dates ?? []);
@@ -181,6 +345,13 @@ export function WorkspacePage({
         reference_translation: res.reference_translation || "",
         saved_cards: res.saved_cards ?? [],
       });
+      if (res.saved_cards?.length) {
+        setSavedFlashcards((prev) => {
+          const existingIds = new Set(prev.map((c) => c.id));
+          const fresh = res.saved_cards.filter((c) => !existingIds.has(c.id));
+          return [...fresh, ...prev];
+        });
+      }
       await onRefreshLessons();
       await onRefreshStreak();
     } catch (err) {
@@ -200,6 +371,20 @@ export function WorkspacePage({
     }
   };
 
+  const handleSaveSolutionFlashcard = async (payload: {
+    lesson_id: number;
+    front_vi: string;
+    back_en: string;
+    note: string;
+  }): Promise<Flashcard> => {
+    const created = await api.createFlashcard(payload);
+    setSavedFlashcards((prev) => {
+      if (prev.some((c) => c.id === created.id)) return prev;
+      return [created, ...prev];
+    });
+    return created;
+  };
+
   const handleQuickSaveHint = async (
     key: string,
     frontVi: string,
@@ -208,31 +393,42 @@ export function WorkspacePage({
   ) => {
     if (!lesson || savedHintKeys[key]) return;
     try {
-      await api.createFlashcard({
+      const created = await handleSaveSolutionFlashcard({
         lesson_id: lesson.id,
         front_vi: frontVi,
         back_en: backEn,
         note,
       });
       setSavedHintKeys((prev) => ({ ...prev, [key]: true }));
+      if (created.already_exists) {
+        setSavedHintKeys((prev) => ({ ...prev, [key]: true }));
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Không thể lưu thẻ nhanh.");
     }
   };
 
-  const handleToggleSpeakDraft = () => {
-    if (isSpeakingDraft) {
+  const handleToggleSpeak = (
+    target: "draft" | "polish" | "reference",
+    text: string,
+    rateOverride?: number
+  ) => {
+    if (speakingTarget === target && rateOverride === undefined) {
       stopSpeaking();
-      setIsSpeakingDraft(false);
+      setSpeakingTarget(null);
       return;
     }
-    if (!draftText.trim()) return;
-    speakText(draftText, {
+    if (!text.trim()) return;
+    speakText(text, {
       lang: ttsLang,
-      rate: ttsRate,
-      onStart: () => setIsSpeakingDraft(true),
-      onEnd: () => setIsSpeakingDraft(false),
+      rate: rateOverride ?? ttsRate,
+      onStart: () => setSpeakingTarget(target),
+      onEnd: () => setSpeakingTarget((curr) => (curr === target ? null : curr)),
     });
+  };
+
+  const handleToggleSpeakDraft = () => {
+    handleToggleSpeak("draft", draftText);
   };
 
   if (!lesson) {
@@ -247,6 +443,12 @@ export function WorkspacePage({
   }
 
   const ttsAvailable = isTtsSupported();
+  const activeHintTab = scaffoldingLevel === "full" ? hintTab : "vocab";
+  const avgScore = round2Result
+    ? Math.round(
+        ((round2Result.score.accuracy_score ?? 85) + (round2Result.score.fluency_score ?? 85)) / 2
+      )
+    : 0;
 
   return (
     <div>
@@ -254,18 +456,8 @@ export function WorkspacePage({
       <div className="workspace-grid" style={{ marginBottom: 14, alignItems: "stretch" }}>
         <StudyCatMascot mood={catMood} />
 
-        <div style={{ display: "grid", gap: 10, marginBottom: 16 }}>
-          <div
-            className="card"
-            style={{
-              padding: "10px 14px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              flexWrap: "wrap",
-            }}
-          >
+        <div className="ws-top-controls">
+          <div className="card ws-streak-bar">
             <div className="mini-streak-strip" aria-label="Lịch học 7 ngày gần nhất">
               {last7Days.map((item) => {
                 const studied = studiedSet.has(item.dateStr);
@@ -297,19 +489,8 @@ export function WorkspacePage({
       </div>
 
       {/* Top Lesson Selector Bar */}
-      <div
-        className="card"
-        style={{
-          padding: "12px 18px",
-          marginBottom: 18,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <div className="card ws-lesson-bar">
+        <div className="ws-lesson-select-wrap">
           <label htmlFor="lesson-select" className="form-label" style={{ margin: 0 }}>
             Bài đang luyện:
           </label>
@@ -328,7 +509,7 @@ export function WorkspacePage({
           </select>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div className="ws-lesson-badges">
           <span className="badge badge-orange">{lesson.topic_domain || "Đời sống"}</span>
           <span className="badge badge-yellow">Văn phong: {lesson.topic_register}</span>
           <span className="badge badge-neutral">{lesson.word_count} từ tiếng Việt đã tách</span>
@@ -339,7 +520,7 @@ export function WorkspacePage({
       <div className="workspace-grid">
         {/* LEFT PANE: Vietnamese Passage & Scaffolding */}
         <section className="card" style={{ padding: 22 }} aria-label="Văn bản gốc và giàn giáo gợi ý">
-          <div style={{ marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+          <div className="ws-pane-head">
             <div>
               <h1 style={{ fontSize: "1.25rem", margin: "0 0 6px" }}>{lesson.title}</h1>
               <div style={{ fontSize: "0.84rem", color: "var(--color-text-muted)" }}>
@@ -354,25 +535,15 @@ export function WorkspacePage({
               </div>
             </div>
 
-            {/* Feature 3: Sentence Focus Toggle */}
-            <div style={{ display: "flex", gap: 5 }} role="group" aria-label="Chế độ đọc đoạn văn">
-              <button
-                type="button"
-                className={`btn ${focusMode === "paragraph" ? "btn-primary" : "btn-outline"}`}
-                style={{ padding: "5px 10px", fontSize: "0.78rem" }}
-                onClick={() => setFocusMode("paragraph")}
-              >
-                Cả đoạn
-              </button>
-              <button
-                type="button"
-                className={`btn ${focusMode === "sentence" ? "btn-primary" : "btn-outline"}`}
-                style={{ padding: "5px 10px", fontSize: "0.78rem" }}
-                onClick={() => setFocusMode("sentence")}
-              >
-                Từng câu
-              </button>
-            </div>
+            {/* Feature 3: Sentence Focus Toggle -> LiquidTabs */}
+            <LiquidTabs
+              items={focusTabItems}
+              value={focusMode}
+              onChange={(id) => setFocusMode(id as "paragraph" | "sentence")}
+              layoutId="workspace-focus-tabs"
+              size="sm"
+              ariaLabel="Chế độ đọc đoạn văn"
+            />
           </div>
 
           {focusMode === "paragraph" ? (
@@ -402,7 +573,11 @@ export function WorkspacePage({
                     >
                       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                         <div>
-                          <span style={{ fontSize: "0.75rem", fontWeight: 700, color: isActive ? "var(--color-primary)" : isDone ? "#059669" : "#6B7280", marginRight: 6 }}>
+                          <span
+                            className={`ws-sentence-num ${
+                              isActive ? "ws-sentence-num--active" : isDone ? "ws-sentence-num--done" : ""
+                            }`}
+                          >
                             [{idx + 1}]
                           </span>
                           <span>{sent}</span>
@@ -424,7 +599,7 @@ export function WorkspacePage({
                   );
                 })}
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
+              <div className="ws-sentence-nav">
                 <button
                   type="button"
                   className="btn btn-outline"
@@ -450,223 +625,219 @@ export function WorkspacePage({
             </div>
           )}
 
-          {/* Scaffolding Controls */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginTop: 22,
-              marginBottom: 12,
-              flexWrap: "wrap",
-              gap: 10,
-            }}
-          >
-            <h2 style={{ fontSize: "1.05rem", margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+          {/* Scaffolding Controls -> Chips */}
+          <div className="ws-scaffolding-head">
+            <h2 className="ws-scaffolding-title">
               <ReadingCat />
               <BookMarked size={18} color="var(--color-primary)" aria-hidden="true" />
               <span>Giàn giáo gợi ý (Scaffolding)</span>
             </h2>
 
-            <div style={{ display: "flex", gap: 6 }}>
-              <button
-                type="button"
-                className={`btn ${scaffoldingLevel === "full" ? "btn-primary" : "btn-outline"}`}
-                style={{ padding: "5px 10px", fontSize: "0.8rem" }}
-                onClick={() => setScaffoldingLevel("full")}
-              >
-                <Eye size={14} aria-hidden="true" /> Đầy đủ
-              </button>
-              <button
-                type="button"
-                className={`btn ${scaffoldingLevel === "vocab_only" ? "btn-primary" : "btn-outline"}`}
-                style={{ padding: "5px 10px", fontSize: "0.8rem" }}
-                onClick={() => setScaffoldingLevel("vocab_only")}
-              >
-                Chỉ từ vựng
-              </button>
-              <button
-                type="button"
-                className={`btn ${scaffoldingLevel === "hidden" ? "btn-primary" : "btn-outline"}`}
-                style={{ padding: "5px 10px", fontSize: "0.8rem" }}
-                onClick={() => setScaffoldingLevel("hidden")}
-              >
-                <EyeOff size={14} aria-hidden="true" /> Thử thách
-              </button>
-            </div>
+            <Chips
+              mode="single"
+              size="sm"
+              ariaLabel="Mức độ giàn giáo gợi ý"
+              value={scaffoldingLevel}
+              onChange={(val) => {
+                if (!val) return;
+                const next = val as ScaffoldingLevel;
+                setScaffoldingLevel(next);
+                if (next === "vocab_only" && hintTab === "grammar") {
+                  setHintTab("vocab");
+                }
+              }}
+              items={scaffoldingChipItems}
+            />
           </div>
 
-          {scaffoldingLevel === "hidden" ? (
-            <div
-              style={{
-                padding: 18,
-                borderRadius: "var(--radius-md)",
-                background: "var(--color-surface-amber)",
-                border: "1px dashed var(--color-yellow-border)",
-                color: "var(--color-amber)",
-                fontSize: "0.92rem",
-              }}
-            >
-              Đang bật chế độ <strong>Thử thách</strong> (giảm giàn giáo). Bạn hãy tự truy xuất từ vựng và cấu trúc câu trước khi mở lại gợi ý nếu cần!
-            </div>
-          ) : (
-            <div>
-              <div className="scaffolding-tabs" role="tablist" aria-label="Loại gợi ý">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={hintTab === "vocab"}
-                  className={`btn ${hintTab === "vocab" ? "btn-amber" : "btn-outline"}`}
-                  style={{ padding: "7px 14px", fontSize: "0.86rem" }}
-                  onClick={() => setHintTab("vocab")}
-                >
-                  Collocations & CEFR ({lesson.vocab_hints.length})
-                </button>
-                {scaffoldingLevel === "full" && (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={hintTab === "grammar"}
-                    className={`btn ${hintTab === "grammar" ? "btn-amber" : "btn-outline"}`}
-                    style={{ padding: "7px 14px", fontSize: "0.86rem" }}
-                    onClick={() => setHintTab("grammar")}
-                  >
-                    Khung câu ngữ pháp ({lesson.grammar_hints.length})
-                  </button>
-                )}
-              </div>
+          <AnimatePresence mode="wait" initial={false}>
+            {scaffoldingLevel === "hidden" ? (
+              <motion.div
+                key="scaffolding-hidden"
+                className="ws-challenge-box"
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={reduced ? { duration: 0 } : { duration: 0.2 }}
+              >
+                Đang bật chế độ <strong>Thử thách</strong> (giảm giàn giáo). Bạn hãy tự truy xuất từ vựng và cấu trúc câu trước khi mở lại gợi ý nếu cần!
+              </motion.div>
+            ) : (
+              <motion.div
+                key="scaffolding-visible"
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={reduced ? { duration: 0 } : { duration: 0.2 }}
+              >
+                <div className="scaffolding-tabs">
+                  <LiquidTabs
+                    items={hintTabItems}
+                    value={activeHintTab}
+                    onChange={(id) => setHintTab(id as "vocab" | "grammar")}
+                    layoutId="workspace-hint-tabs"
+                    size="sm"
+                    ariaLabel="Loại gợi ý"
+                  />
+                </div>
 
-              {hintTab === "vocab" && (
-                <div>
-                  {lesson.vocab_hints.map((vh, i) => {
-                    const saveKey = `vocab-${lesson.id}-${i}`;
-                    const isSaved = Boolean(savedHintKeys[saveKey]);
-                    return (
-                      <div key={i} className="hint-card">
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <strong style={{ color: "var(--color-text)" }}>{vh.vi_phrase}</strong>
-                          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                            <span className="badge badge-neutral">{vh.pos}</span>
-                            <span className="badge badge-orange">CEFR {vh.cefr_sense}</span>
-                            <button
-                              type="button"
-                              className={`btn ${isSaved ? "btn-amber" : "btn-outline"}`}
-                              style={{ padding: "3px 8px", fontSize: "0.75rem" }}
-                              disabled={isSaved}
-                              onClick={() =>
-                                handleQuickSaveHint(saveKey, vh.vi_phrase, vh.en_suggestion, vh.collocation_note)
-                              }
-                            >
-                              {isSaved ? <BookmarkCheck size={13} aria-hidden="true" /> : <BookmarkPlus size={13} aria-hidden="true" />}
-                              <span>{isSaved ? "Đã lưu" : "Lưu thẻ"}</span>
-                            </button>
+                {activeHintTab === "vocab" && (
+                  <div>
+                    {lesson.vocab_hints.map((vh, i) => {
+                      const saveKey = `vocab-${lesson.id}-${i}`;
+                      const isSavedInBank = savedFlashcards.some((c) => {
+                        const cardKey = c.back_en.trim().toLowerCase();
+                        return vh.en_suggestion
+                          .split("/")
+                          .some((part) => part.trim().toLowerCase() === cardKey);
+                      });
+                      const isSaved = Boolean(savedHintKeys[saveKey]) || isSavedInBank;
+                      return (
+                        <div key={i} className="hint-card">
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <strong style={{ color: "var(--color-text)" }}>{vh.vi_phrase}</strong>
+                            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                              <span className="badge badge-neutral">{vh.pos}</span>
+                              <span className="badge badge-orange">CEFR {vh.cefr_sense}</span>
+                              <Chips
+                                mode="single"
+                                size="sm"
+                                className={`ws-save-chip ${isSaved ? "ws-save-chip--saved" : ""}`}
+                                ariaLabel={`Lưu thẻ ${vh.vi_phrase}`}
+                                value={isSaved ? saveKey : null}
+                                onChange={() => {
+                                  if (!isSaved) {
+                                    handleQuickSaveHint(
+                                      saveKey,
+                                      vh.vi_phrase,
+                                      vh.en_suggestion,
+                                      vh.collocation_note
+                                    );
+                                  }
+                                }}
+                                items={[
+                                  {
+                                    id: saveKey,
+                                    label: isSaved ? "Đã lưu" : "Lưu thẻ",
+                                    icon: isSaved ? (
+                                      <BookmarkCheck size={13} aria-hidden="true" />
+                                    ) : (
+                                      <BookmarkPlus size={13} aria-hidden="true" />
+                                    ),
+                                  },
+                                ]}
+                              />
+                            </div>
                           </div>
-                        </div>
 
-                        <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <span style={{ fontWeight: 700, color: "var(--color-primary-hover)" }}>
-                            → {vh.en_suggestion}
-                          </span>
-                          {ttsAvailable && (
-                            <button
-                              type="button"
-                              className="btn btn-outline"
-                              style={{ padding: "2px 7px", fontSize: "0.74rem" }}
-                              title="Nghe phát âm cụm từ này"
-                              onClick={() => speakText(vh.en_suggestion.split("/")[0], { lang: ttsLang, rate: ttsRate })}
-                            >
-                              <Volume2 size={13} aria-hidden="true" />
-                              <span>Nghe</span>
-                            </button>
-                          )}
-                        </div>
-
-                        <div style={{ marginTop: 4, fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-                          {vh.collocation_note}
-                        </div>
-                        {vh.example_en && (
-                          <div style={{ marginTop: 5, fontSize: "0.83rem", fontStyle: "italic", color: "var(--color-text-subtle)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <span>Ví dụ: "{vh.example_en}"</span>
+                          <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <span style={{ fontWeight: 700, color: "var(--color-primary-hover)" }}>
+                              → {vh.en_suggestion}
+                            </span>
                             {ttsAvailable && (
                               <button
                                 type="button"
                                 className="btn btn-outline"
-                                style={{ padding: "1px 6px", fontSize: "0.72rem" }}
-                                title="Nghe câu ví dụ"
-                                onClick={() => speakText(vh.example_en, { lang: ttsLang, rate: ttsRate })}
+                                style={{ padding: "2px 7px", fontSize: "0.74rem" }}
+                                title="Nghe phát âm cụm từ này"
+                                onClick={() => speakText(vh.en_suggestion.split("/")[0], { lang: ttsLang, rate: ttsRate })}
                               >
-                                <Volume2 size={12} aria-hidden="true" />
+                                <Volume2 size={13} aria-hidden="true" />
+                                <span>Nghe</span>
                               </button>
                             )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
 
-              {hintTab === "grammar" && scaffoldingLevel === "full" && (
-                <div>
-                  {lesson.grammar_hints.map((gh, i) => {
-                    const saveKey = `gram-${lesson.id}-${i}`;
-                    const isSaved = Boolean(savedHintKeys[saveKey]);
-                    return (
-                      <div key={i} className="grammar-card">
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <span className="badge badge-orange">{gh.grammar_point}</span>
-                          <button
-                            type="button"
-                            className={`btn ${isSaved ? "btn-amber" : "btn-outline"}`}
-                            style={{ padding: "3px 8px", fontSize: "0.75rem" }}
-                            disabled={isSaved}
-                            onClick={() =>
-                              handleQuickSaveHint(
-                                saveKey,
-                                gh.vi_trigger_sentence,
-                                gh.structure_frame,
-                                `${gh.grammar_point}: ${gh.usage_tip}`
-                              )
-                            }
-                          >
-                            {isSaved ? <BookmarkCheck size={13} aria-hidden="true" /> : <BookmarkPlus size={13} aria-hidden="true" />}
-                            <span>{isSaved ? "Đã lưu" : "Lưu thẻ"}</span>
-                          </button>
+                          <div style={{ marginTop: 4, fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
+                            {vh.collocation_note}
+                          </div>
+                          {vh.example_en && (
+                            <div style={{ marginTop: 5, fontSize: "0.83rem", fontStyle: "italic", color: "var(--color-text-subtle)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <span>Ví dụ: "{vh.example_en}"</span>
+                              {ttsAvailable && (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline"
+                                  style={{ padding: "1px 6px", fontSize: "0.72rem" }}
+                                  title="Nghe câu ví dụ"
+                                  onClick={() => speakText(vh.example_en, { lang: ttsLang, rate: ttsRate })}
+                                >
+                                  <Volume2 size={12} aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        <div style={{ marginTop: 6, fontSize: "0.86rem", color: "var(--color-text-muted)" }}>
-                          Câu gốc: <em>"{gh.vi_trigger_sentence}"</em>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {activeHintTab === "grammar" && scaffoldingLevel === "full" && (
+                  <div>
+                    {lesson.grammar_hints.map((gh, i) => {
+                      const saveKey = `gram-${lesson.id}-${i}`;
+                      const isSaved = Boolean(savedHintKeys[saveKey]);
+                      return (
+                        <div key={i} className="grammar-card">
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <span className="badge badge-orange">{gh.grammar_point}</span>
+                            <Chips
+                              mode="single"
+                              size="sm"
+                              className={`ws-save-chip ${isSaved ? "ws-save-chip--saved" : ""}`}
+                              ariaLabel={`Lưu thẻ ${gh.grammar_point}`}
+                              value={isSaved ? saveKey : null}
+                              onChange={() => {
+                                if (!isSaved) {
+                                  handleQuickSaveHint(
+                                    saveKey,
+                                    gh.vi_trigger_sentence,
+                                    gh.structure_frame,
+                                    `${gh.grammar_point}: ${gh.usage_tip}`
+                                  );
+                                }
+                              }}
+                              items={[
+                                {
+                                  id: saveKey,
+                                  label: isSaved ? "Đã lưu" : "Lưu thẻ",
+                                  icon: isSaved ? (
+                                    <BookmarkCheck size={13} aria-hidden="true" />
+                                  ) : (
+                                    <BookmarkPlus size={13} aria-hidden="true" />
+                                  ),
+                                },
+                              ]}
+                            />
+                          </div>
+                          <div style={{ marginTop: 6, fontSize: "0.86rem", color: "var(--color-text-muted)" }}>
+                            Câu gốc: <em>"{gh.vi_trigger_sentence}"</em>
+                          </div>
+                          <code className="frame-code">{gh.structure_frame}</code>
+                          <div style={{ fontSize: "0.85rem", color: "var(--color-text)" }}>{gh.usage_tip}</div>
                         </div>
-                        <code className="frame-code">{gh.structure_frame}</code>
-                        <div style={{ fontSize: "0.85rem", color: "var(--color-text)" }}>{gh.usage_tip}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+                      );
+                    })}
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </section>
 
         {/* RIGHT PANE: Translation Editor & D2R Feedback */}
         <section className="card workspace-editor-sticky" style={{ padding: 22 }} aria-label="Không gian dịch và chấm lỗi D2R">
-          {/* Mode Switcher: Làm bài vs Lịch sử đã sửa */}
-          <div style={{ display: "flex", gap: 8, marginBottom: 14, borderBottom: "1px solid var(--color-border)", paddingBottom: 10 }}>
-            <button
-              type="button"
-              className={`btn ${rightPaneTab === "editor" ? "btn-primary" : "btn-outline"}`}
-              style={{ padding: "6px 14px", fontSize: "0.85rem" }}
-              onClick={() => setRightPaneTab("editor")}
-            >
-              Làm bài hiện tại
-            </button>
-            <button
-              type="button"
-              className={`btn ${rightPaneTab === "history" ? "btn-amber" : "btn-outline"}`}
-              style={{ padding: "6px 14px", fontSize: "0.85rem" }}
-              onClick={() => setRightPaneTab("history")}
-            >
-              Lịch sử đã sửa ({lesson.attempts.length})
-            </button>
+          {/* Mode Switcher: Làm bài vs Lịch sử đã sửa -> LiquidTabs */}
+          <div className="ws-right-tabs-wrap">
+            <LiquidTabs
+              items={rightTabItems}
+              value={rightPaneTab}
+              onChange={(id) => setRightPaneTab(id as "editor" | "history")}
+              layoutId="workspace-right-tabs"
+              size="sm"
+              ariaLabel="Chế độ khung làm bài"
+            />
           </div>
 
           {rightPaneTab === "history" ? (
@@ -676,18 +847,13 @@ export function WorkspacePage({
                   Bài này chưa có lịch sử chấm nào. Hãy viết bản dịch và bấm Lượt 1 hoặc Lượt 2!
                 </div>
               ) : (
-                <div style={{ display: "grid", gap: 14 }}>
+                <div className="ws-history-list">
                   {[...lesson.attempts].reverse().map((att) => {
                     const isSentence = Boolean(att.target_sentence?.trim());
                     return (
                       <div
                         key={att.id}
-                        style={{
-                          border: "1.5px solid var(--color-primary-border)",
-                          borderRadius: "var(--radius-md)",
-                          padding: 14,
-                          background: att.round === 2 ? "var(--color-surface-warm)" : "#FFFFFF",
-                        }}
+                        className={`ws-history-card ${att.round === 2 ? "ws-history-card--r2" : ""}`}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -714,12 +880,12 @@ export function WorkspacePage({
                           </div>
                         )}
 
-                        <div style={{ fontSize: "0.9rem", background: "#FFFFFF", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", padding: "8px 10px", marginBottom: 8 }}>
+                        <div className="ws-history-box">
                           <strong>Bản bạn đã dịch:</strong> {att.user_translation}
                         </div>
 
                         {att.native_polish && (
-                          <div style={{ fontSize: "0.88rem", background: "var(--color-surface-amber)", border: "1px solid var(--color-yellow-border)", borderRadius: "var(--radius-sm)", padding: "8px 10px", marginBottom: 8 }}>
+                          <div className="ws-history-box ws-history-box--amber">
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
                               <strong>✨ Bản AI sửa:</strong>
                               {ttsAvailable && (
@@ -733,12 +899,19 @@ export function WorkspacePage({
                                 </button>
                               )}
                             </div>
-                            {att.native_polish}
+                            <SolutionVocabText
+                              text={att.native_polish}
+                              lessonId={lesson.id}
+                              savedCards={savedFlashcards}
+                              vocabHints={lesson.vocab_hints}
+                              onSaveCard={handleSaveSolutionFlashcard}
+                              compact
+                            />
                           </div>
                         )}
 
                         {att.reference_translation && (
-                          <div style={{ fontSize: "0.88rem", background: "#FFFFFF", border: "1px dashed var(--color-primary-border)", borderRadius: "var(--radius-sm)", padding: "8px 10px", marginBottom: 8 }}>
+                          <div className="ws-history-box ws-history-box--dashed">
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
                               <strong>📖 Bản dịch mẫu:</strong>
                               {ttsAvailable && !att.reference_translation.startsWith("[Chế độ Offline]") && (
@@ -752,7 +925,18 @@ export function WorkspacePage({
                                 </button>
                               )}
                             </div>
-                            {att.reference_translation}
+                            {att.reference_translation.startsWith("[Chế độ Offline]") ? (
+                              att.reference_translation
+                            ) : (
+                              <SolutionVocabText
+                                text={att.reference_translation}
+                                lessonId={lesson.id}
+                                savedCards={savedFlashcards}
+                                vocabHints={lesson.vocab_hints}
+                                onSaveCard={handleSaveSolutionFlashcard}
+                                compact
+                              />
+                            )}
                           </div>
                         )}
 
@@ -791,331 +975,394 @@ export function WorkspacePage({
             </div>
           ) : (
             <>
-          {/* 2-Step Stepper */}
-          <div className="stepper" style={{ gridTemplateColumns: "1fr 1fr" }} aria-label="Tiến trình làm bài">
-            <div className={`step-item ${currentStep === 1 ? "active" : "done"}`}>
-              <span>1. Dịch bài (Draft)</span>
-            </div>
-            <div className={`step-item ${currentStep === 2 ? "active" : ""}`}>
-              <span>2. AI Chấm, Sửa & Thẻ Anki</span>
-            </div>
-          </div>
-
-          <div className="form-field">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <label htmlFor="translation-input" className="form-label">
-                {focusMode === "sentence"
-                  ? `Đang chấm riêng Câu ${Math.min(activeSentenceIdx + 1, sentences.length)} / ${sentences.length}`
-                  : "Bản dịch tiếng Anh của bạn (Lượt 1 chẩn đoán → Lượt 2 AI sửa & mở bản mẫu)"}
-              </label>
-              <span style={{ fontSize: "0.82rem", color: "var(--color-text-muted)" }}>
-                {enWordCount} từ tiếng Anh • Tự động lưu nháp
-              </span>
-            </div>
-            {focusMode === "sentence" && sentences[activeSentenceIdx] && (
-              <div
-                style={{
-                  fontSize: "0.86rem",
-                  background: "var(--color-yellow-soft)",
-                  border: "1px solid var(--color-yellow-border)",
-                  borderRadius: "var(--radius-sm)",
-                  padding: "7px 10px",
-                  color: "var(--color-text)",
-                }}
-              >
-                <strong>Câu gốc:</strong> {sentences[activeSentenceIdx]}
-              </div>
-            )}
-            <textarea
-              id="translation-input"
-              className="translation-textarea"
-              placeholder="Hãy viết bản dịch tiếng Anh của bạn tại đây. Đừng ngại mắc lỗi ở Lượt 1 — AI sẽ chỉ ra vị trí cần cải thiện để bạn tự sửa lại ở Lượt 2..."
-              value={draftText}
-              onChange={(e) => handleDraftChange(e.target.value)}
-            />
-          </div>
-
-          {/* Feature 1: TTS & Shadowing Bar */}
-          {ttsAvailable && (
-            <div className="tts-bar" aria-label="Nghe và luyện nói theo bài dịch">
-              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.84rem", fontWeight: 600 }}>
-                <Volume2 size={16} color="var(--color-primary)" aria-hidden="true" />
-                <span>Nghe & Shadowing:</span>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <select
-                  aria-label="Giọng đọc tiếng Anh"
-                  className="form-select"
-                  style={{ padding: "4px 8px", fontSize: "0.8rem" }}
-                  value={ttsLang}
-                  onChange={(e) => setTtsLang(e.target.value as "en-US" | "en-GB")}
-                >
-                  <option value="en-US">Giọng Mỹ (US)</option>
-                  <option value="en-GB">Giọng Anh (UK)</option>
-                </select>
-
-                <select
-                  aria-label="Tốc độ đọc"
-                  className="form-select"
-                  style={{ padding: "4px 8px", fontSize: "0.8rem" }}
-                  value={ttsRate}
-                  onChange={(e) => setTtsRate(Number(e.target.value))}
-                >
-                  <option value={0.8}>0.8x (Chậm)</option>
-                  <option value={1.0}>1.0x (Chuẩn)</option>
-                  <option value={1.2}>1.2x (Nhanh)</option>
-                </select>
-
-                <button
-                  type="button"
-                  className={`btn ${isSpeakingDraft ? "btn-danger-outline" : "btn-amber"}`}
-                  style={{ padding: "5px 11px", fontSize: "0.8rem" }}
-                  disabled={!draftText.trim() && !isSpeakingDraft}
-                  onClick={handleToggleSpeakDraft}
-                >
-                  {isSpeakingDraft ? <Square size={13} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
-                  <span>{isSpeakingDraft ? "Dừng đọc" : "Nghe bản dịch"}</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div
-              role="alert"
-              style={{
-                padding: "10px 14px",
-                borderRadius: "var(--radius-md)",
-                background: "var(--color-danger-soft)",
-                color: "var(--color-danger)",
-                marginBottom: 14,
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                fontSize: "0.9rem",
-              }}
-            >
-              <AlertTriangle size={17} aria-hidden="true" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {/* Action Button (Step 2 only) */}
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={submitting || !draftText.trim()}
-              onClick={handleRound2Submit}
-            >
-              <Send size={17} aria-hidden="true" />
-              <span>{submitting ? "Đang chấm & sửa bài..." : "Nộp bài: AI Chấm, Sửa & Tạo thẻ Anki"}</span>
-            </button>
-          </div>
-
-          {/* Evaluation & Anki Cards with Hugging Cat */}
-          {round2Result && (
-            <div className="evaluation-cat-frame">
-              <HuggingFrameCat />
-              <div className="evaluation-cat-box">
-                <h3 style={{ fontSize: "1.05rem", margin: "0 0 12px", display: "flex", alignItems: "center", gap: 8 }}>
-                  <Award size={19} color="var(--color-primary)" aria-hidden="true" />
-                  <span>Kết quả đánh giá & Gợi ý sửa</span>
-                </h3>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
-                  gap: 10,
-                  marginBottom: 12,
-                }}
-              >
-                <div className="hint-card" style={{ marginBottom: 0, textAlign: "center" }}>
-                  <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>Accuracy</div>
-                  <strong style={{ fontSize: "1.35rem", color: "var(--color-primary-hover)" }}>
-                    {round2Result.score.accuracy_score ?? 85}/100
-                  </strong>
+              {/* 2-Step Stepper */}
+              <div className="stepper" style={{ gridTemplateColumns: "1fr 1fr" }} aria-label="Tiến trình làm bài">
+                <div className={`step-item ${currentStep === 1 ? "active" : "done"}`}>
+                  <span>1. Dịch bài (Draft)</span>
                 </div>
-                <div className="hint-card" style={{ marginBottom: 0, textAlign: "center" }}>
-                  <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>Fluency</div>
-                  <strong style={{ fontSize: "1.35rem", color: "var(--color-amber)" }}>
-                    {round2Result.score.fluency_score ?? 85}/100
-                  </strong>
-                </div>
-                <div className="hint-card" style={{ marginBottom: 0, textAlign: "center" }}>
-                  <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>Lỗi còn lại</div>
-                  <strong style={{ fontSize: "1.05rem" }}>
-                    {round2Result.score.major_count ?? 0} Major • {round2Result.score.minor_count ?? 0} Minor
-                  </strong>
+                <div className={`step-item ${currentStep === 2 ? "active" : ""}`}>
+                  <span>2. AI Chấm, Sửa & Thẻ Anki</span>
                 </div>
               </div>
 
-              {round2Result.score.summary && (
-                <p style={{ fontSize: "0.92rem", color: "var(--color-text)", margin: "0 0 14px" }}>
-                  {round2Result.score.summary}
-                </p>
-              )}
+              <div className="form-field">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <label htmlFor="translation-input" className="form-label">
+                    {focusMode === "sentence"
+                      ? `Đang chấm riêng Câu ${Math.min(activeSentenceIdx + 1, sentences.length)} / ${sentences.length}`
+                      : "Bản dịch tiếng Anh của bạn (Lượt 1 chẩn đoán → Lượt 2 AI sửa & mở bản mẫu)"}
+                  </label>
+                </div>
 
-              {/* AI Polish on User's Own Draft */}
-              {round2Result.native_polish && (
-                <div
-                  style={{
-                    background: "var(--color-surface-warm)",
-                    border: "1.5px solid var(--color-primary-border)",
-                    borderRadius: "var(--radius-md)",
-                    padding: 14,
-                    marginBottom: 12,
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
-                    <strong style={{ color: "var(--color-primary-hover)", fontSize: "0.94rem" }}>
-                      ✨ Bản AI sửa & trau chuốt từ bài viết của bạn
-                    </strong>
-                    {ttsAvailable && (
+                {focusMode === "sentence" && sentences[activeSentenceIdx] && (
+                  <div className="ws-sentence-prompt">
+                    <strong>Câu gốc:</strong> {sentences[activeSentenceIdx]}
+                  </div>
+                )}
+
+                <PromptComposer
+                  id="translation-input"
+                  value={draftText}
+                  onChange={handleDraftChange}
+                  onSubmit={handleRound2Submit}
+                  placeholder="Hãy viết bản dịch tiếng Anh của bạn tại đây. Đừng ngại mắc lỗi ở Lượt 1 — AI sẽ chỉ ra vị trí cần cải thiện để bạn tự sửa lại ở Lượt 2..."
+                  submitting={submitting}
+                  submitLabel={submitting ? "Đang chấm & sửa bài..." : "Nộp bài: AI Chấm, Sửa & Tạo thẻ Anki"}
+                  minRows={7}
+                  ariaLabel={
+                    focusMode === "sentence"
+                      ? `Đang chấm riêng Câu ${Math.min(activeSentenceIdx + 1, sentences.length)} / ${sentences.length}`
+                      : "Bản dịch tiếng Anh của bạn"
+                  }
+                  leftActions={
+                    ttsAvailable ? (
                       <button
                         type="button"
-                        className="btn btn-outline"
-                        style={{ padding: "3px 9px", fontSize: "0.76rem" }}
-                        onClick={() => speakText(round2Result.native_polish, { lang: ttsLang, rate: ttsRate })}
+                        className={`btn ${isSpeakingDraft ? "btn-danger-outline" : "btn-amber"}`}
+                        style={{ padding: "5px 11px", fontSize: "0.8rem" }}
+                        disabled={!draftText.trim() && !isSpeakingDraft}
+                        onClick={handleToggleSpeakDraft}
                       >
-                        <Volume2 size={13} aria-hidden="true" />
-                        <span>Nghe</span>
+                        {isSpeakingDraft ? (
+                          <Square size={13} aria-hidden="true" />
+                        ) : (
+                          <Volume2 size={14} aria-hidden="true" />
+                        )}
+                        <span>{isSpeakingDraft ? "Dừng đọc" : "Nghe bản dịch"}</span>
                       </button>
-                    )}
-                  </div>
-                  <div style={{ fontSize: "0.95rem", lineHeight: 1.75, whiteSpace: "pre-line", color: "var(--color-text)" }}>
-                    {round2Result.native_polish}
-                  </div>
-                </div>
-              )}
+                    ) : undefined
+                  }
+                  rightActions={<span className="ws-shortcut-hint">Ctrl + Enter</span>}
+                  footerInfo={
+                    <span>
+                      {enWordCount} từ tiếng Anh • {draftText.length} ký tự • Tự động lưu nháp
+                    </span>
+                  }
+                />
+              </div>
 
-              {/* Natural Reference Translation */}
-              {round2Result.reference_translation && (
-                <div
-                  style={{
-                    background: "var(--color-surface-amber)",
-                    border: "1.5px solid var(--color-yellow-border)",
-                    borderRadius: "var(--radius-md)",
-                    padding: 14,
-                    marginBottom: 14,
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
-                    <strong style={{ color: "var(--color-amber)", fontSize: "0.94rem" }}>
-                      📖 Bản dịch mẫu tự nhiên (Tham khảo đối chiếu)
-                    </strong>
-                    {ttsAvailable && !round2Result.reference_translation.startsWith("[Chế độ Offline]") && (
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        style={{ padding: "3px 9px", fontSize: "0.76rem" }}
-                        onClick={() => speakText(round2Result.reference_translation, { lang: ttsLang, rate: ttsRate })}
-                      >
-                        <Volume2 size={13} aria-hidden="true" />
-                        <span>Nghe</span>
-                      </button>
-                    )}
-                  </div>
-                  <div style={{ fontSize: "0.95rem", lineHeight: 1.75, whiteSpace: "pre-line", color: "var(--color-text)" }}>
-                    {round2Result.reference_translation}
-                  </div>
-                </div>
-              )}
-
-              {round2Result.remaining_errors.length > 0 && (
-                <div style={{ marginBottom: 14 }}>
-                  <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: 8 }}>
-                    Điểm bạn có thể tự trau chuốt thêm:
-                  </strong>
-                  {round2Result.remaining_errors.map((err, i) => (
-                    <div key={i} className="hint-card">
-                      <strong>{err.span_error}</strong> ({err.category} • {err.severity}): {err.hint_to_fix}
+              {/* Feature 1: TTS & Shadowing Bar with SlingSlider */}
+              {ttsAvailable && (
+                <div className="ws-tts-bar" aria-label="Nghe và luyện nói theo bài dịch">
+                  <div className="ws-tts-top">
+                    <div className="ws-tts-title">
+                      <Volume2 size={16} color="var(--color-primary)" aria-hidden="true" />
+                      <span>Nghe & Shadowing:</span>
                     </div>
-                  ))}
-                </div>
-              )}
 
-              {round2Result.saved_cards.length > 0 && (
-                <div
-                  style={{
-                    background: "var(--color-surface-warm)",
-                    border: "1px solid var(--color-primary-border)",
-                    borderRadius: "var(--radius-md)",
-                    padding: 14,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: 10,
-                      marginBottom: 10,
-                    }}
-                  >
-                    <strong>Thẻ Anki L1 → L2 vừa trích xuất ({round2Result.saved_cards.length})</strong>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ padding: "6px 12px", fontSize: "0.84rem" }}
-                        onClick={() => handleSyncCards(round2Result.saved_cards.map((c) => c.id))}
-                      >
-                        <UploadCloud size={15} aria-hidden="true" />
-                        <span>Đẩy sang Anki (FSRS)</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        style={{ padding: "6px 12px", fontSize: "0.84rem" }}
-                        onClick={onGoToFlashcards}
-                      >
-                        Mở kho thẻ
-                      </button>
-                    </div>
-                  </div>
-
-                  {syncMessage && (
-                    <div style={{ fontSize: "0.86rem", marginBottom: 8, color: "var(--color-primary-hover)", fontWeight: 600 }}>
-                      {syncMessage}
-                    </div>
-                  )}
-
-                  {round2Result.saved_cards.map((card) => (
-                    <div
-                      key={card.id}
-                      style={{
-                        background: "#FFFFFF",
-                        border: "1px solid var(--color-border)",
-                        borderRadius: "var(--radius-sm)",
-                        padding: "8px 12px",
-                        marginBottom: 6,
-                        fontSize: "0.88rem",
+                    <Chips
+                      mode="single"
+                      size="sm"
+                      ariaLabel="Giọng đọc tiếng Anh"
+                      value={ttsLang}
+                      onChange={(val) => {
+                        if (val === "en-US" || val === "en-GB") setTtsLang(val);
                       }}
-                    >
-                      <div>
-                        <strong>Mặt trước (VI):</strong> {card.front_vi}
-                      </div>
-                      <div style={{ color: "var(--color-primary-hover)", fontWeight: 600 }}>
-                        <strong>Mặt sau (EN):</strong> {card.back_en}
-                      </div>
-                    </div>
-                  ))}
+                      items={ttsLangChipItems}
+                    />
+                  </div>
+
+                  <div className="ws-tts-slider-wrap">
+                    <SlingSlider
+                      min={0.7}
+                      max={1.3}
+                      step={0.1}
+                      value={ttsRate}
+                      onChange={setTtsRate}
+                      formatValue={(v) => `${v.toFixed(1)}x`}
+                      label="Tốc độ đọc"
+                      ariaLabel="Tốc độ đọc tiếng Anh"
+                      compact
+                    />
+                  </div>
                 </div>
               )}
 
-              {round2Result.saved_cards.length === 0 && (
-                <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--color-success)", fontSize: "0.9rem" }}>
-                  <CheckCircle2 size={17} aria-hidden="true" />
-                  <span>Bài học đã hoàn thành. Xem lại toàn bộ thẻ đã lưu tại tab Ôn Tập & Anki.</span>
+              {errorMsg && (
+                <div role="alert" className="ws-error-banner">
+                  <AlertTriangle size={17} aria-hidden="true" />
+                  <span>{errorMsg}</span>
                 </div>
               )}
-              </div>
-            </div>
-          )}
+
+              {/* Evaluation & Anki Cards with Hugging Cat */}
+              <AnimatePresence initial={false}>
+                {round2Result && (
+                  <motion.div
+                    key={`round2-${lesson.id}-${focusMode}-${activeSentenceIdx}`}
+                    className="evaluation-cat-frame"
+                    initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
+                    transition={reduced ? { duration: 0 } : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <HuggingFrameCat />
+                    <div className="evaluation-cat-box">
+                      <div className="ws-round2-stack">
+                        {/* Score Summary TaskCard */}
+                        <TaskCard
+                          title="Kết quả đánh giá & Gợi ý sửa"
+                          subtitle={round2Result.score.summary || undefined}
+                          icon={<Award size={18} aria-hidden="true" />}
+                          kpiValue={round2Result.score.accuracy_score ?? 85}
+                          kpiUnit="/ 100 Accuracy"
+                          badge={`${round2Result.score.major_count ?? 0} Major • ${round2Result.score.minor_count ?? 0} Minor`}
+                          badgeTone={(round2Result.score.major_count ?? 0) > 0 ? "amber" : "green"}
+                          progress={{
+                            value: avgScore,
+                            max: 100,
+                            label: "Tổng quan chất lượng bản dịch",
+                          }}
+                        >
+                          {round2Result.fromParagraph && (
+                            <div className="ws-sync-note">
+                              <Volume2 size={14} aria-hidden="true" />
+                              <span>
+                                Đồng bộ từ kết quả Cả đoạn — sẵn sàng nghe phát âm & shadowing từng câu
+                                {round2Result.alignmentExact === false
+                                  ? " (ghép câu tương đối do số câu EN/VI khác nhau)"
+                                  : ""}
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="ws-score-grid">
+                            <div className="ws-score-tile">
+                              <div className="ws-score-label">Accuracy</div>
+                              <strong className="ws-score-value">
+                                {round2Result.score.accuracy_score ?? 85}/100
+                              </strong>
+                            </div>
+                            <div className="ws-score-tile">
+                              <div className="ws-score-label">Fluency</div>
+                              <strong className="ws-score-value ws-score-value--amber">
+                                {round2Result.score.fluency_score ?? 85}/100
+                              </strong>
+                            </div>
+                            <div className="ws-score-tile">
+                              <div className="ws-score-label">Lỗi còn lại</div>
+                              <strong className="ws-score-value ws-score-value--err">
+                                {round2Result.score.major_count ?? 0} Major • {round2Result.score.minor_count ?? 0} Minor
+                              </strong>
+                            </div>
+                          </div>
+                        </TaskCard>
+
+                        {/* AI Polish on User's Own Draft */}
+                        {round2Result.native_polish && (
+                          <TaskCard
+                            title="Bản AI sửa & trau chuốt từ bài viết của bạn"
+                            icon={<Sparkles size={17} aria-hidden="true" />}
+                            badge="Native Polish"
+                            badgeTone="orange"
+                            collapsible
+                            headerAction={
+                              ttsAvailable ? (
+                                <div className="ws-tts-actions">
+                                  {focusMode === "sentence" && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-amber"
+                                      style={{ padding: "3px 8px", fontSize: "0.74rem" }}
+                                      title="Nghe chậm 0.8x để shadowing"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleToggleSpeak("polish", round2Result.native_polish, 0.8);
+                                      }}
+                                    >
+                                      <Volume2 size={12} aria-hidden="true" />
+                                      <span>0.8x</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className={`btn ${speakingTarget === "polish" ? "btn-danger-outline" : "btn-outline"}`}
+                                    style={{ padding: "3px 9px", fontSize: "0.76rem" }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleToggleSpeak("polish", round2Result.native_polish);
+                                    }}
+                                  >
+                                    {speakingTarget === "polish" ? (
+                                      <Square size={12} aria-hidden="true" />
+                                    ) : (
+                                      <Volume2 size={13} aria-hidden="true" />
+                                    )}
+                                    <span>{speakingTarget === "polish" ? "Dừng" : "Nghe"}</span>
+                                  </button>
+                                </div>
+                              ) : undefined
+                            }
+                          >
+                            <SolutionVocabText
+                              text={round2Result.native_polish}
+                              lessonId={lesson.id}
+                              savedCards={savedFlashcards}
+                              vocabHints={lesson.vocab_hints}
+                              onSaveCard={handleSaveSolutionFlashcard}
+                            />
+                          </TaskCard>
+                        )}
+
+                        {/* Natural Reference Translation */}
+                        {round2Result.reference_translation && (
+                          <TaskCard
+                            title="Bản dịch mẫu tự nhiên"
+                            subtitle="Tham khảo đối chiếu"
+                            icon={<BookOpen size={17} aria-hidden="true" />}
+                            badge="Reference"
+                            badgeTone="amber"
+                            collapsible
+                            headerAction={
+                              ttsAvailable &&
+                              !round2Result.reference_translation.startsWith("[Chế độ Offline]") ? (
+                                <div className="ws-tts-actions">
+                                  {focusMode === "sentence" && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-amber"
+                                      style={{ padding: "3px 8px", fontSize: "0.74rem" }}
+                                      title="Nghe chậm 0.8x để shadowing"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleToggleSpeak("reference", round2Result.reference_translation, 0.8);
+                                      }}
+                                    >
+                                      <Volume2 size={12} aria-hidden="true" />
+                                      <span>0.8x</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className={`btn ${speakingTarget === "reference" ? "btn-danger-outline" : "btn-outline"}`}
+                                    style={{ padding: "3px 9px", fontSize: "0.76rem" }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleToggleSpeak("reference", round2Result.reference_translation);
+                                    }}
+                                  >
+                                    {speakingTarget === "reference" ? (
+                                      <Square size={12} aria-hidden="true" />
+                                    ) : (
+                                      <Volume2 size={13} aria-hidden="true" />
+                                    )}
+                                    <span>{speakingTarget === "reference" ? "Dừng" : "Nghe"}</span>
+                                  </button>
+                                </div>
+                              ) : undefined
+                            }
+                          >
+                            {round2Result.reference_translation.startsWith("[Chế độ Offline]") ? (
+                              <div className="ws-result-prose">{round2Result.reference_translation}</div>
+                            ) : (
+                              <SolutionVocabText
+                                text={round2Result.reference_translation}
+                                lessonId={lesson.id}
+                                savedCards={savedFlashcards}
+                                vocabHints={lesson.vocab_hints}
+                                onSaveCard={handleSaveSolutionFlashcard}
+                              />
+                            )}
+                          </TaskCard>
+                        )}
+
+                        {/* MQM Remaining Errors */}
+                        {round2Result.remaining_errors.length > 0 && (
+                          <TaskCard
+                            title="Điểm bạn có thể tự trau chuốt thêm"
+                            icon={<AlertTriangle size={17} aria-hidden="true" />}
+                            badge={`${round2Result.remaining_errors.length} gợi ý`}
+                            badgeTone="amber"
+                            collapsible
+                          >
+                            <div className="ws-mqm-list">
+                              {round2Result.remaining_errors.map((err, i) => (
+                                <div key={i} className="ws-mqm-item">
+                                  <strong>{err.span_error}</strong> ({err.category} • {err.severity}):{" "}
+                                  {err.hint_to_fix}
+                                </div>
+                              ))}
+                            </div>
+                          </TaskCard>
+                        )}
+
+                        {/* Saved Anki Cards */}
+                        {round2Result.saved_cards.length > 0 && (
+                          <TaskCard
+                            title={`Thẻ Anki L1 → L2 vừa trích xuất (${round2Result.saved_cards.length})`}
+                            icon={<Layers size={17} aria-hidden="true" />}
+                            badge="FSRS"
+                            badgeTone="green"
+                          >
+                            <div className="ws-anki-actions">
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                style={{ padding: "6px 12px", fontSize: "0.84rem" }}
+                                onClick={() => handleSyncCards(round2Result.saved_cards.map((c) => c.id))}
+                              >
+                                <UploadCloud size={15} aria-hidden="true" />
+                                <span>Đẩy sang Anki (FSRS)</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline"
+                                style={{ padding: "6px 12px", fontSize: "0.84rem" }}
+                                onClick={onGoToFlashcards}
+                              >
+                                Mở kho thẻ
+                              </button>
+                            </div>
+
+                            {syncMessage && (
+                              <div
+                                style={{
+                                  fontSize: "0.86rem",
+                                  marginBottom: 8,
+                                  color: "var(--color-primary-hover)",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {syncMessage}
+                              </div>
+                            )}
+
+                            <div className="ws-anki-list">
+                              {round2Result.saved_cards.map((card) => (
+                                <div key={card.id} className="ws-anki-card">
+                                  <div>
+                                    <strong>Mặt trước (VI):</strong> {card.front_vi}
+                                  </div>
+                                  <div className="ws-anki-back">
+                                    <strong>Mặt sau (EN):</strong> {card.back_en}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </TaskCard>
+                        )}
+
+                        {round2Result.saved_cards.length === 0 && (
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 8,
+                              color: "var(--color-success)",
+                              fontSize: "0.9rem",
+                            }}
+                          >
+                            <CheckCircle2 size={17} aria-hidden="true" />
+                            <span>
+                              Bài học đã hoàn thành. Xem lại toàn bộ thẻ đã lưu tại tab Ôn Tập & Anki.
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </>
           )}
         </section>

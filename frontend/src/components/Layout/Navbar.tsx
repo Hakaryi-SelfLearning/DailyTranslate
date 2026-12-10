@@ -1,5 +1,7 @@
 import { BarChart3, BookOpen, CalendarDays, Flame, Layers, Library, Settings, Sun } from "lucide-react";
+import type { Theme } from "../../hooks/useTheme";
 import { NavbarCat } from "../CartoonCats";
+import { LiquidTabs, ThemeSwitch, type LiquidTabItem } from "../pin-ui";
 
 export type NavTab = "workspace" | "library" | "flashcards" | "analytics" | "settings";
 
@@ -10,6 +12,8 @@ interface NavbarProps {
   studiedToday: boolean;
   onOpenCalendar: () => void;
   ankiConnected: boolean;
+  theme: Theme;
+  onToggleTheme: () => void;
 }
 
 export function Navbar({
@@ -19,13 +23,15 @@ export function Navbar({
   studiedToday,
   onOpenCalendar,
   ankiConnected,
+  theme,
+  onToggleTheme,
 }: NavbarProps) {
-  const navItems: Array<{ id: NavTab; label: string; icon: typeof BookOpen }> = [
-    { id: "workspace", label: "Luyện Dịch", icon: BookOpen },
-    { id: "library", label: "Kho Bài Học", icon: Library },
-    { id: "flashcards", label: "Ôn Tập & Anki", icon: Layers },
-    { id: "analytics", label: "Thống Kê", icon: BarChart3 },
-    { id: "settings", label: "Cài Đặt", icon: Settings },
+  const navItems: LiquidTabItem[] = [
+    { id: "workspace", label: "Luyện Dịch", icon: <BookOpen size={17} /> },
+    { id: "library", label: "Kho Bài Học", icon: <Library size={17} /> },
+    { id: "flashcards", label: "Ôn Tập & Anki", icon: <Layers size={17} /> },
+    { id: "analytics", label: "Thống Kê", icon: <BarChart3 size={17} /> },
+    { id: "settings", label: "Cài Đặt", icon: <Settings size={17} /> },
   ];
 
   return (
@@ -42,31 +48,24 @@ export function Navbar({
           <NavbarCat />
         </div>
 
-        <nav className="nav-tabs" aria-label="Điều hướng chính">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="nav-tab"
-                aria-current={isActive ? "page" : undefined}
-                onClick={() => onSelectTab(item.id)}
-              >
-                <Icon size={17} aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+        <nav aria-label="Điều hướng chính" style={{ maxWidth: "100%" }}>
+          <LiquidTabs
+            items={navItems}
+            value={activeTab}
+            onChange={(id) => onSelectTab(id as NavTab)}
+            layoutId="navbar-main-tabs"
+            ariaLabel="Điều hướng chính"
+            theme={theme}
+          />
         </nav>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <button
             type="button"
             className={`btn ${studiedToday ? "btn-amber" : "btn-outline"}`}
             style={{ padding: "5px 12px", fontSize: "0.82rem", borderRadius: "var(--radius-pill)" }}
             title="Mở tờ lịch Streak học tập"
+            data-streak-trigger=""
             onClick={onOpenCalendar}
           >
             <Flame size={15} color="var(--color-primary)" aria-hidden="true" />
@@ -79,6 +78,7 @@ export function Navbar({
           >
             <span>{ankiConnected ? "Anki: Đã kết nối" : "Anki: Chưa mở"}</span>
           </span>
+          <ThemeSwitch theme={theme} onToggle={onToggleTheme} size="sm" />
         </div>
       </div>
     </header>

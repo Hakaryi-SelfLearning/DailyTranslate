@@ -1,0 +1,217 @@
+/* ===========================================================================
+   Prompt Composer — DailyTranslate adapted Pin UI controlled textarea composer.
+   =========================================================================== */
+
+.pcmp {
+  --pcmp-ink: var(--color-text, #27272a);
+  --pcmp-quiet: var(--color-text-subtle, #6b7280);
+  --pcmp-muted: var(--color-text-muted, #4b5563);
+  --pcmp-bar: var(--color-surface, #ffffff);
+  --pcmp-bar-foot: var(--color-surface-warm, #fff7ed);
+  --pcmp-bar-edge: var(--color-border-strong, #9ca3af);
+  --pcmp-bar-focus: var(--color-primary, #ea580c);
+  --pcmp-focus-ring: var(--color-primary-soft, #ffedd5);
+  --pcmp-bar-shadow: var(--shadow-sm, 0 1px 2px rgba(234, 88, 12, 0.06));
+  --pcmp-send: var(--color-neutral-soft, #f3f4f6);
+  --pcmp-send-ink: var(--color-text-subtle, #6b7280);
+  --pcmp-send-ready: var(--color-primary, #ea580c);
+  --pcmp-send-ready-hover: var(--color-primary-hover, #c2410c);
+  --pcmp-send-ready-ink: #ffffff;
+
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  color: var(--pcmp-ink);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme="dark"] .pcmp,
+.pcmp[data-theme="dark"] {
+  --pcmp-ink: var(--color-text, #f5f5f4);
+  --pcmp-quiet: var(--color-text-subtle, #78716c);
+  --pcmp-muted: var(--color-text-muted, #a8a29e);
+  --pcmp-bar: var(--color-surface, #1e1b18);
+  --pcmp-bar-foot: var(--color-surface-warm, #26211d);
+  --pcmp-bar-edge: var(--color-border-strong, #4a413a);
+  --pcmp-bar-focus: var(--color-primary, #fb923c);
+  --pcmp-focus-ring: rgba(251, 146, 60, 0.22);
+  --pcmp-bar-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.35));
+  --pcmp-send: #26211d;
+  --pcmp-send-ink: #78716c;
+  --pcmp-send-ready: #fb923c;
+  --pcmp-send-ready-hover: #f97316;
+  --pcmp-send-ready-ink: #141210;
+}
+
+.pcmp *,
+.pcmp *::before,
+.pcmp *::after {
+  box-sizing: border-box;
+}
+
+.pcmp__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.pcmp__quickRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pcmp__quickCard {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--color-primary-border, #fdba74);
+  background: var(--pcmp-bar-foot);
+  color: var(--pcmp-ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pcmp__quickIcon {
+  display: inline-flex;
+  color: var(--pcmp-bar-focus);
+}
+
+.pcmp__surface {
+  border-radius: var(--radius-lg, 16px);
+  border: 1.5px solid var(--pcmp-bar-edge);
+  background: var(--pcmp-bar);
+  box-shadow: var(--pcmp-bar-shadow);
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.25s ease;
+}
+
+.pcmp[data-focused="true"] .pcmp__surface {
+  border-color: var(--pcmp-bar-focus);
+  box-shadow: 0 0 0 3px var(--pcmp-focus-ring), var(--pcmp-bar-shadow);
+}
+
+.pcmp__editorWrap {
+  position: relative;
+}
+
+.pcmp__textarea {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  min-height: 160px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--pcmp-ink);
+  font: inherit;
+  font-size: 1.02rem;
+  line-height: 1.75;
+  letter-spacing: 0.005em;
+  resize: vertical;
+}
+
+.pcmp__textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.pcmp__placeholder {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  right: 16px;
+  color: var(--pcmp-quiet);
+  font-size: 1.02rem;
+  line-height: 1.75;
+  pointer-events: none;
+}
+
+.pcmp__barFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--pcmp-bar-foot);
+  border-top: 1px solid var(--color-border, #e5e7eb);
+}
+
+.pcmp__actionsLeft,
+.pcmp__actionsRight {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pcmp__submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: var(--radius-md, 12px);
+  background: var(--pcmp-send);
+  color: var(--pcmp-send-ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: not-allowed;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.pcmp__submit[data-ready="true"] {
+  background: var(--pcmp-send-ready);
+  color: var(--pcmp-send-ready-ink);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .pcmp__submit[data-ready="true"]:hover {
+    background: var(--pcmp-send-ready-hover);
+  }
+}
+
+.pcmp__submit:focus-visible {
+  outline: 2px solid var(--pcmp-bar-focus);
+  outline-offset: 2px;
+}
+
+.pcmp__footerInfo {
+  font-size: 0.8rem;
+  color: var(--pcmp-muted);
+}
+
+.pcmp__spin {
+  animation: pcmp-spin 1s linear infinite;
+}
+
+@keyframes pcmp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pcmp__surface,
+  .pcmp__submit {
+    transition: none;
+  }
+
+  .pcmp__spin {
+    animation-duration: 2.5s;
+  }
+}

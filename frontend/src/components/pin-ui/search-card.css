@@ -1,0 +1,184 @@
+/* ===========================================================================
+   Search Card — DailyTranslate adapted Pin UI controlled search bar.
+   =========================================================================== */
+
+.psearch {
+  --psearch-card: var(--color-surface, #ffffff);
+  --psearch-card-ring: var(--color-border, #e5e7eb);
+  --psearch-card-focus: var(--color-primary, #ea580c);
+  --psearch-card-glow: var(--color-primary-soft, #ffedd5);
+  --psearch-card-shadow: var(--shadow-sm, 0 1px 2px rgba(234, 88, 12, 0.06));
+  --psearch-text: var(--color-text, #27272a);
+  --psearch-muted: var(--color-text-muted, #4b5563);
+  --psearch-faint: var(--color-text-subtle, #6b7280);
+  --psearch-btn: var(--color-surface-warm, #fff7ed);
+  --psearch-btn-hover: var(--color-primary-soft, #ffedd5);
+  --psearch-btn-fg: var(--color-primary-hover, #c2410c);
+  --psearch-badge-bg: var(--color-yellow-soft, #fef3c7);
+  --psearch-badge-fg: var(--color-amber, #b45309);
+  --psearch-kbd-bg: var(--color-neutral-soft, #f3f4f6);
+  --psearch-kbd-border: var(--color-border, #e5e7eb);
+
+  width: 100%;
+  color: var(--psearch-text);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root[data-theme="dark"] .psearch,
+.psearch[data-theme="dark"] {
+  --psearch-card: var(--color-surface, #1e1b18);
+  --psearch-card-ring: var(--color-border, #332d28);
+  --psearch-card-focus: var(--color-primary, #fb923c);
+  --psearch-card-glow: rgba(251, 146, 60, 0.2);
+  --psearch-card-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.35));
+  --psearch-text: var(--color-text, #f5f5f4);
+  --psearch-muted: var(--color-text-muted, #a8a29e);
+  --psearch-faint: var(--color-text-subtle, #78716c);
+  --psearch-btn: #26211d;
+  --psearch-btn-hover: rgba(251, 146, 60, 0.18);
+  --psearch-btn-fg: #fb923c;
+  --psearch-badge-bg: rgba(251, 191, 36, 0.16);
+  --psearch-badge-fg: #fbbf24;
+  --psearch-kbd-bg: #26211d;
+  --psearch-kbd-border: #332d28;
+}
+
+.psearch *,
+.psearch *::before,
+.psearch *::after {
+  box-sizing: border-box;
+}
+
+.psearch__card {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--psearch-card);
+  border: 1.5px solid var(--psearch-card-ring);
+  box-shadow: var(--psearch-card-shadow);
+  cursor: text;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.25s ease;
+}
+
+.psearch--focused .psearch__card {
+  border-color: var(--psearch-card-focus);
+  box-shadow: 0 0 0 3px var(--psearch-card-glow), var(--psearch-card-shadow);
+}
+
+.psearch__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 10px 0 14px;
+}
+
+.psearch__glass {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--psearch-faint);
+  transition: color 0.2s ease;
+}
+
+.psearch--focused .psearch__glass {
+  color: var(--psearch-card-focus);
+}
+
+.psearch__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--psearch-text);
+  caret-color: var(--psearch-card-focus);
+  font: inherit;
+  font-size: 0.94rem;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.psearch__input::placeholder {
+  color: var(--psearch-faint);
+  opacity: 1;
+}
+
+.psearch__input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.psearch__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--psearch-badge-bg);
+  color: var(--psearch-badge-fg);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.psearch__count {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+}
+
+.psearch__close {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--psearch-btn);
+  color: var(--psearch-btn-fg);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.2s ease;
+}
+
+@media (hover: hover) {
+  .psearch__close:hover {
+    background: var(--psearch-btn-hover);
+  }
+}
+
+.psearch__close:focus-visible {
+  box-shadow: 0 0 0 2px var(--psearch-card-focus);
+}
+
+.psearch__kbd {
+  flex-shrink: 0;
+  margin-right: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--psearch-kbd-border);
+  border-radius: 6px;
+  background: var(--psearch-kbd-bg);
+  color: var(--psearch-muted);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .psearch__card,
+  .psearch__glass,
+  .psearch__close {
+    transition: none;
+  }
+}

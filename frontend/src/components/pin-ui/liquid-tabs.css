@@ -1,0 +1,199 @@
+/* ===========================================================================
+   Liquid Tabs — DailyTranslate adapted Pin UI component.
+   =========================================================================== */
+
+.pltabs {
+  --pltabs-card: var(--color-surface, #ffffff);
+  --pltabs-strip: var(--color-surface-warm, #fff7ed);
+  --pltabs-strip-border: var(--color-primary-soft, #ffedd5);
+  --pltabs-text: var(--color-text, #27272a);
+  --pltabs-tab-active: var(--color-primary-hover, #c2410c);
+  --pltabs-tab-idle: var(--color-text-muted, #4b5563);
+  --pltabs-accent: var(--color-primary, #ea580c);
+  --pltabs-badge-bg: var(--color-primary-soft, #ffedd5);
+  --pltabs-badge-fg: var(--color-primary-hover, #c2410c);
+  --pltabs-ring: var(--color-primary, #ea580c);
+  --pltabs-card-shadow: drop-shadow(0 1px 2px rgba(234, 88, 12, 0.08));
+
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  border-radius: var(--radius-md, 12px);
+  color: var(--pltabs-text);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root[data-theme="dark"] .pltabs,
+.pltabs[data-theme="dark"] {
+  --pltabs-card: var(--color-surface, #1e1b18);
+  --pltabs-strip: var(--color-surface-warm, #26211d);
+  --pltabs-strip-border: var(--color-border, #332d28);
+  --pltabs-text: var(--color-text, #f5f5f4);
+  --pltabs-tab-active: var(--color-primary, #fb923c);
+  --pltabs-tab-idle: var(--color-text-muted, #a8a29e);
+  --pltabs-accent: var(--color-primary, #fb923c);
+  --pltabs-badge-bg: rgba(251, 146, 60, 0.18);
+  --pltabs-badge-fg: var(--color-primary, #fb923c);
+  --pltabs-ring: var(--color-primary, #fb923c);
+  --pltabs-card-shadow: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
+}
+
+.pltabs__defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.pltabs__strip {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md, 12px);
+  background: var(--pltabs-strip);
+  border: 1px solid var(--pltabs-strip-border);
+  transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.pltabs__surface {
+  position: absolute;
+  inset: 2px;
+  overflow: hidden;
+  border-radius: calc(var(--radius-md, 12px) - 2px);
+  pointer-events: none;
+  filter: var(--pltabs-card-shadow);
+}
+
+.pltabs__gooLayer {
+  position: absolute;
+  inset: 0;
+}
+
+.pltabs__rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--pltabs-card);
+  opacity: 0.65;
+}
+
+.pltabs__blob {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: calc(var(--radius-md, 12px) - 3px);
+  background: var(--pltabs-card);
+  transition: background-color 0.25s ease;
+}
+
+.pltabs__tabs {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+}
+
+.pltabs__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pltabs__tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: calc(var(--radius-md, 12px) - 3px);
+  background: none;
+  color: var(--pltabs-tab-idle);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: color 0.2s ease;
+}
+
+.pltabs--sm .pltabs__tab {
+  padding: 0 11px;
+  gap: 5px;
+  font-size: 0.82rem;
+}
+
+.pltabs__tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pltabs__tab[data-active="true"] {
+  color: var(--pltabs-tab-active);
+}
+
+@media (hover: hover) {
+  .pltabs__tab:not(:disabled):hover {
+    color: var(--pltabs-text);
+  }
+}
+
+.pltabs__tab:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--pltabs-ring);
+}
+
+.pltabs__tabIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pltabs__tabLabel {
+  position: relative;
+  display: inline-block;
+}
+
+.pltabs__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--pltabs-badge-bg);
+  color: var(--pltabs-badge-fg);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pltabs__underline {
+  position: absolute;
+  bottom: 2px;
+  left: 16%;
+  right: 16%;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--pltabs-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pltabs__strip,
+  .pltabs__blob,
+  .pltabs__tab {
+    transition: none;
+  }
+}
