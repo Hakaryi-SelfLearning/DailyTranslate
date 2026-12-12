@@ -1,41 +1,41 @@
 /* WorkspacePage layout & Pin UI integration styles (light + Warm Dark Mode) */
 
-.ws-top-controls {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.ws-streak-bar {
-  padding: 10px 14px;
+.ws-toolbar {
+  padding: 14px 18px;
+  margin-bottom: 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
-.ws-lesson-bar {
-  padding: 12px 18px;
-  margin-bottom: 18px;
+.ws-toolbar__left {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-toolbar__right {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.ws-lesson-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
 }
 
 .ws-lesson-select-wrap {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
-}
-
-.ws-lesson-badges {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -94,7 +94,7 @@
   padding: 18px;
   border-radius: var(--radius-md);
   background: var(--color-surface-amber);
-  border: 1px dashed var(--color-yellow-border);
+  border: 1px solid var(--color-hint-border);
   color: var(--color-amber);
   font-size: 0.92rem;
 }
@@ -225,8 +225,8 @@
 }
 
 .ws-result-prose {
-  font-size: 0.95rem;
-  line-height: 1.75;
+  font-size: 0.97rem;
+  line-height: 1.85;
   white-space: pre-line;
   color: var(--color-text);
 }
@@ -278,9 +278,9 @@
 }
 
 .ws-history-card {
-  border: 1.5px solid var(--color-primary-border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  padding: 14px;
+  padding: 16px;
   background: var(--color-surface);
 }
 
@@ -293,20 +293,21 @@
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
-  margin-bottom: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
   color: var(--color-text);
 }
 
 .ws-history-box--amber {
-  font-size: 0.88rem;
+  font-size: 0.89rem;
   background: var(--color-surface-amber);
-  border: 1px solid var(--color-yellow-border);
+  border: 1px solid var(--color-hint-border);
 }
 
 .ws-history-box--dashed {
-  font-size: 0.88rem;
-  border: 1px dashed var(--color-primary-border);
+  font-size: 0.89rem;
+  background: var(--color-surface-warm);
+  border: 1px solid var(--color-card-border);
 }
 
 .ws-sync-note {
@@ -388,6 +389,13 @@
 .ws-vocab-token--saved:hover {
   background: rgba(22, 163, 74, 0.22);
   text-decoration: none;
+}
+
+.ws-vocab-token--anchor {
+  background: var(--color-yellow-soft);
+  outline: 1.5px solid var(--color-primary);
+  outline-offset: 1px;
+  padding: 0 3px;
 }
 
 .ws-vocab-token__check {

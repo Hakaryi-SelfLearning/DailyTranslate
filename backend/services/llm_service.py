@@ -140,9 +140,17 @@ async def _call_llm_json(
     system_prompt: str,
     user_prompt: str,
 ) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=55.0) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
         if provider == "gemini":
-            candidates = list(dict.fromkeys([model.strip(), "gemini-3.1-flash-lite"]))
+            fallback_models = [
+                "gemini-3.8-flash",
+                "gemini-3.6-flash",
+                "gemini-3.5-flash",
+                "gemini-3.5-flash-lite",
+                "gemini-flash-latest",
+                "gemini-3.1-flash-lite",
+            ]
+            candidates = list(dict.fromkeys([m for m in [model.strip(), *fallback_models] if m]))
             last_error = "Không thể kết nối tới Gemini API."
 
             for cand in candidates:
@@ -391,7 +399,7 @@ async def generate_scaffolding(vi_text: str, config: dict[str, str]) -> dict[str
     if not api_key:
         return _offline_scaffolding(vi_text)
     provider = config.get("provider", "gemini")
-    model = config.get("step1_model", "gemini-2.5-flash-lite")
+    model = config.get("step1_model", "gemini-3.5-flash-lite")
     data = await _call_llm_json(
         provider,
         model,
@@ -411,7 +419,7 @@ async def diagnose_round_1(
     if not api_key:
         return _offline_diagnose_round_1(vi_text, user_draft, vocab_hints)
     provider = config.get("provider", "gemini")
-    model = config.get("step2_model", "gemini-2.5-flash")
+    model = config.get("step2_model", "gemini-3.6-flash")
     prompt = f"Vietnamese source:\n{vi_text}\n\nLearner's Round 1 Draft:\n{user_draft}"
     return await _call_llm_json(provider, model, api_key, ROUND1_SYSTEM_PROMPT, prompt)
 
@@ -427,7 +435,7 @@ async def evaluate_round_2(
     if not api_key:
         return _offline_evaluate_round_2(vi_text, user_revision, vocab_hints)
     provider = config.get("provider", "gemini")
-    model = config.get("step2_model", "gemini-2.5-flash")
+    model = config.get("step2_model", "gemini-3.6-flash")
     prompt = (
         f"Vietnamese source:\n{vi_text}\n\n"
         f"Previous Round 1 MQM Errors:\n{json.dumps(prev_errors, ensure_ascii=False)}\n\n"
@@ -486,3 +494,51 @@ async def group_flashcards_by_topic(
             if src:
                 card["lesson_title"] = src.get("lesson_title", "")
     return {"decks": decks}
+
+
+VOCAB_EXPLAIN_SYSTEM_PROMPT = """You are an English-Vietnamese dictionary & translation assistant.
+Given an English word or phrase (`term`), the English sentence it appears in (`english_sentence`), and optionally the Vietnamese source passage (`vietnamese_context`), return STRICT JSON with:
+- "meaning_vi": concise, natural Vietnamese meaning of `term` specifically in this sentence's context (2 to 8 words, no fluff).
+- "note": brief Vietnamese usage/collocation/grammar note (1 short sentence, <= 120 chars).
+Return ONLY valid JSON."""
+
+
+async def explain_vocab_in_context(
+    term: str,
+    english_sentence: str,
+    vietnamese_context: str,
+    config: dict[str, str],
+) -> dict[str, Any]:
+    clean_term = term.strip()
+    clean_sentence = english_sentence.strip()
+    if not clean_term:
+        return {"meaning_vi": "", "note": ""}
+
+    fallback_note = f"VD: {clean_sentence}" if clean_sentence else ""
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return {"meaning_vi": "", "note": fallback_note, "offline": True}
+
+    provider = config.get("provider", "gemini")
+    model = config.get("step1_model", "gemini-3.5-flash-lite")
+    user_prompt = json.dumps(
+        {
+            "term": clean_term,
+            "english_sentence": clean_sentence,
+            "vietnamese_context": vietnamese_context.strip()[:1200],
+        },
+        ensure_ascii=False,
+    )
+    try:
+        data = await _call_llm_json(provider, model, api_key, VOCAB_EXPLAIN_SYSTEM_PROMPT, user_prompt)
+        meaning_vi = str(data.get("meaning_vi", "") or "").strip()
+        ai_note = str(data.get("note", "") or "").strip()
+        if clean_sentence and ai_note:
+            combined_note = f"{ai_note} | VD: {clean_sentence}"
+        elif clean_sentence:
+            combined_note = fallback_note
+        else:
+            combined_note = ai_note
+        return {"meaning_vi": meaning_vi, "note": combined_note, "offline": False}
+    except Exception:
+        return {"meaning_vi": "", "note": fallback_note, "offline": True}

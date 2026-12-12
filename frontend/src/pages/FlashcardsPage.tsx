@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Download, Layers, Sparkles, Trash2, UploadCloud, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import { api } from "../api/client";
-import { SleepingCat } from "../components/CartoonCats";
-import { SwapCard } from "../components/pin-ui";
 import type { Flashcard, TopicDeck } from "../types";
+import {
+  handleGlowPointerMove,
+  handleTiltPointerLeave,
+  handleTiltPointerMove,
+  spawnNeonRipple,
+} from "../utils/interactiveEffects";
+import { isTtsSupported, speakText } from "../utils/tts";
 
 export function FlashcardsPage() {
   const reduced = useReducedMotion();
@@ -16,6 +20,7 @@ export function FlashcardsPage() {
   const [topicSyncing, setTopicSyncing] = useState(false);
   const [topicDecks, setTopicDecks] = useState<TopicDeck[] | null>(null);
   const [selectedSyncLessonId, setSelectedSyncLessonId] = useState<number | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const lessonOptions = useMemo(() => {
     const map = new Map<number, { lesson_id: number; lesson_title: string; count: number }>();
@@ -39,7 +44,10 @@ export function FlashcardsPage() {
       setSelectedSyncLessonId(null);
       return;
     }
-    if (selectedSyncLessonId === null || !lessonOptions.some((o) => o.lesson_id === selectedSyncLessonId)) {
+    if (
+      selectedSyncLessonId === null ||
+      !lessonOptions.some((o) => o.lesson_id === selectedSyncLessonId)
+    ) {
       setSelectedSyncLessonId(lessonOptions[0].lesson_id);
     }
   }, [lessonOptions, selectedSyncLessonId]);
@@ -59,10 +67,10 @@ export function FlashcardsPage() {
     setSyncStatus(null);
     try {
       const res = await api.ankiSync();
-      setSyncStatus(res.message || `Đã đồng bộ ${res.synced_count} thẻ sang Anki (FSRS)!`);
+      setSyncStatus(res.message || `Đã gửi ${res.synced_count} thẻ vào ứng dụng thẻ nhớ!`);
       await loadCards();
     } catch (err) {
-      setSyncStatus(err instanceof Error ? err.message : "Lỗi đồng bộ AnkiConnect.");
+      setSyncStatus(err instanceof Error ? err.message : "Chưa kết nối được ứng dụng thẻ nhớ.");
     } finally {
       setSyncing(false);
     }
@@ -84,20 +92,18 @@ export function FlashcardsPage() {
         await loadCards();
       }
     } catch (err) {
-      setSyncStatus(err instanceof Error ? err.message : "Lỗi gom chủ đề / đồng bộ Supabase.");
+      setSyncStatus(err instanceof Error ? err.message : "Lỗi khi gom chủ đề & đồng bộ điện thoại.");
     } finally {
       setTopicSyncing(false);
     }
   };
 
-  const handleDeleteAll = async () => {
+  const handleConfirmDeleteAll = async () => {
     if (!cards.length) return;
-    if (!window.confirm(`Bạn có chắc muốn xóa toàn bộ ${cards.length} thẻ trong kho ôn tập?`)) {
-      return;
-    }
     try {
       const res = await api.deleteAllFlashcards();
       setTopicDecks(null);
+      setConfirmClearAll(false);
       setSyncStatus(`Đã xóa toàn bộ ${res.deleted_count} thẻ khỏi kho ôn tập.`);
       await loadCards();
     } catch (err) {
@@ -169,432 +175,588 @@ export function FlashcardsPage() {
   const safeIndex = cards.length > 0 ? Math.min(reviewIndex, cards.length - 1) : 0;
   const activeCard = cards[safeIndex] ?? null;
   const syncedCount = cards.filter((c) => c.anki_synced).length;
+  const progressPct = cards.length > 0 ? Math.round(((safeIndex + 1) / cards.length) * 100) : 0;
+  const ttsAvailable = isTtsSupported();
 
   return (
     <MotionConfig reducedMotion="user">
-      <div style={{ display: "grid", gap: 20 }}>
-        {/* Header & Sync Controls */}
+      <div className="flex flex-col gap-gutter-lg">
+        {/* 1. Sync & Management Toolbar + Result Banner */}
         <section
-          className="card"
-          style={{
-            padding: 20,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 12,
-            background: "var(--color-mascot-bg)",
-            borderColor: "var(--color-primary-border)",
-          }}
+          onPointerMove={handleGlowPointerMove}
+          className="neon-hero-panel glow-surface rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md"
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <SleepingCat />
-            <div>
-              <h1 style={{ fontSize: "1.2rem", margin: "0 0 4px" }}>Kho Thẻ Lỗi L1 → L2 & AnkiConnect (FSRS)</h1>
-              <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--color-text-muted)" }}>
-                Mặt trước là cụm tiếng Việt ngữ cảnh, mặt sau là collocation/cấu trúc tiếng Anh chuẩn để duy trì chiều truy xuất chủ động.
-              </p>
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-gutter-md">
+            <div className="flex items-start sm:items-center gap-gutter-md">
+              <div className="animate-ornament w-12 h-12 sm:w-14 sm:h-14 rounded-lg bg-light-primary/15 dark:bg-dark-primary/15 border border-light-primary/30 dark:border-dark-primary/40 flex items-center justify-center text-light-primary dark:text-dark-primary shadow-md shrink-0">
+                <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
+                  style
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <h1 className="font-display text-headline-lg-mobile sm:text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+                  Kho Thẻ Ghi Nhớ &amp; Ôn Tập Thông Minh
+                </h1>
+                <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+                  Ôn tập chủ động từ tiếng Việt sang tiếng Anh, tự động gom nhóm theo chủ đề để học trên điện thoại và máy tính.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              <button
+                type="button"
+                disabled={!cards.length}
+                onClick={(e) => {
+                  spawnNeonRipple(e);
+                  handleExportCsv();
+                }}
+                className="ripple-host inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-sm shadow-sm transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95 disabled:opacity-45"
+              >
+                <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                  download
+                </span>
+                <span>Xuất tệp bảng tính</span>
+              </button>
+
+              {!confirmClearAll ? (
+                <button
+                  type="button"
+                  disabled={!cards.length}
+                  onClick={() => setConfirmClearAll(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-error dark:text-dark-error font-label text-label-sm transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95 disabled:opacity-45"
+                >
+                  <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                    delete_sweep
+                  </span>
+                  <span>Xóa toàn bộ thẻ</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleConfirmDeleteAll}
+                    className="px-3 py-1.5 rounded-md bg-light-error dark:bg-dark-error text-light-on-error dark:text-dark-on-error font-label text-label-sm"
+                  >
+                    Xác nhận xóa hết ({cards.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAll(false)}
+                    className="px-2.5 py-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <button type="button" className="btn btn-outline" onClick={handleExportCsv} disabled={!cards.length}>
-              <Download size={16} aria-hidden="true" />
-              <span>Xuất CSV cho Anki</span>
-            </button>
-            {lessonOptions.length > 1 && (
+          {/* Lesson Picker + Mobile Sync & Anki Push Controls */}
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              <label
+                htmlFor="sync-lesson-select"
+                className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+              >
+                Bài học gom chủ đề:
+              </label>
               <select
-                className="select"
-                aria-label="Chọn bài để gom và sync Supabase"
+                id="sync-lesson-select"
+                disabled={lessonOptions.length === 0}
                 value={selectedSyncLessonId ?? ""}
                 onChange={(e) => setSelectedSyncLessonId(Number(e.target.value))}
-                style={{ width: "auto", maxWidth: 240, padding: "8px 12px", fontSize: "0.86rem" }}
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface max-w-[280px]"
               >
-                {lessonOptions.map((opt, idx) => (
-                  <option key={opt.lesson_id} value={opt.lesson_id}>
-                    {idx === 0 ? "Mới nhất: " : ""}
-                    {opt.lesson_title} ({opt.count})
-                  </option>
-                ))}
+                {lessonOptions.length === 0 ? (
+                  <option value="">Chưa có bài học nào</option>
+                ) : (
+                  lessonOptions.map((opt, idx) => (
+                    <option key={opt.lesson_id} value={opt.lesson_id}>
+                      {idx === 0 ? "Mới nhất: " : ""}
+                      {opt.lesson_title} ({opt.count} thẻ)
+                    </option>
+                  ))
+                )}
               </select>
-            )}
-            <button type="button" className="btn btn-amber" onClick={handleTopicSync} disabled={topicSyncing || !cards.length}>
-              <Sparkles size={16} aria-hidden="true" />
-              <span>{topicSyncing ? "AI đang gom & đồng bộ..." : "Tạo thẻ chủ đề & Sync Mobile"}</span>
-            </button>
-            <button type="button" className="btn btn-primary" onClick={handleSyncAll} disabled={syncing || !cards.length}>
-              <UploadCloud size={16} aria-hidden="true" />
-              <span>{syncing ? "Đang đồng bộ..." : "Đẩy thẻ mới sang Anki"}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={handleDeleteAll}
-              disabled={!cards.length}
-              style={{ color: "var(--color-danger)", borderColor: "var(--color-danger-border)" }}
-              title="Xóa toàn bộ thẻ trong kho"
-            >
-              <Trash2 size={16} aria-hidden="true" />
-              <span>Xóa toàn bộ</span>
-            </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              <button
+                type="button"
+                disabled={topicSyncing || !cards.length}
+                onClick={(e) => {
+                  spawnNeonRipple(e);
+                  handleTopicSync();
+                }}
+                className="ripple-host neon-amber-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-md font-label text-label-sm disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                  cloud_sync
+                </span>
+                <span>
+                  {topicSyncing ? "Đang gom nhóm & gửi..." : "Gom chủ đề & Gửi lên điện thoại"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={syncing || !cards.length}
+                onClick={(e) => {
+                  spawnNeonRipple(e);
+                  handleSyncAll();
+                }}
+                className="ripple-host neon-gradient-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-md font-label text-label-sm disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                  bolt
+                </span>
+                <span>
+                  {syncing ? "Đang gửi thẻ..." : "Gửi thẻ mới sang ứng dụng thẻ nhớ"}
+                </span>
+              </button>
+            </div>
           </div>
+
+          {/* Sync Result Notification Area */}
+          <AnimatePresence>
+            {syncStatus && (
+              <motion.div
+                key="sync-banner"
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="xmas-bright-box relative z-10 rounded-lg bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/90 border border-light-outline-variant dark:border-dark-outline-variant px-4 py-2.5 flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className="material-symbols-outlined text-label-lg text-light-primary dark:text-dark-primary"
+                    aria-hidden="true"
+                  >
+                    check_circle
+                  </span>
+                  <span className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                    {syncStatus}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Đóng thông báo"
+                  onClick={() => setSyncStatus(null)}
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
+                >
+                  <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </section>
 
-        <AnimatePresence>
-          {syncStatus && (
-            <motion.div
-              key="anki-sync-status"
-              className="card"
-              initial={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              style={{
-                padding: "12px 16px",
-                background: "var(--color-yellow-soft)",
-                borderColor: "var(--color-yellow-border)",
-                color: "var(--color-amber)",
-                fontWeight: 600,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-              }}
-            >
-              <span>{syncStatus}</span>
-              <button
-                type="button"
-                className="btn btn-outline"
-                style={{ padding: "4px 8px", fontSize: "0.8rem" }}
-                onClick={() => setSyncStatus(null)}
-                aria-label="Đóng thông báo"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* AI Topic-Grouped Decks Preview */}
-        {topicDecks && topicDecks.length > 0 && (
-          <section className="card" style={{ padding: 20 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 14 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Layers size={18} color="var(--color-primary)" aria-hidden="true" />
-                <h2 style={{ fontSize: "1.06rem", margin: 0 }}>
-                  Bộ thẻ theo chủ đề ({topicDecks.length} nhóm)
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="btn btn-outline"
-                style={{ padding: "5px 10px", fontSize: "0.82rem" }}
-                onClick={() => setTopicDecks(null)}
-                aria-label="Đóng xem trước bộ thẻ chủ đề"
-              >
-                <X size={14} aria-hidden="true" />
-                <span>Đóng</span>
-              </button>
-            </div>
-            <div style={{ display: "grid", gap: 14 }}>
-              {topicDecks.map((deck, dIdx) => (
-                <div
-                  key={`${deck.topic}-${dIdx}`}
-                  style={{
-                    padding: 14,
-                    borderRadius: "var(--radius-md)",
-                    border: "1px solid var(--color-primary-border)",
-                    background: "var(--color-surface-warm)",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                    <strong style={{ fontSize: "0.98rem", color: "var(--color-primary-hover)" }}>{deck.topic}</strong>
-                    <span className="badge badge-yellow">{deck.cards.length} thẻ</span>
+        {/* Main 2-Column Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+          {/* LEFT COLUMN (7 cols): Active Recall 3D Stage + All Saved Cards */}
+          <div className="lg:col-span-7 flex flex-col gap-gutter-lg">
+            {/* 3. Active Recall Interactive 3D Flashcard */}
+            {activeCard ? (
+              <section className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-lg flex flex-col gap-gutter-md">
+                <header className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                      Ôn tập chủ động
+                    </span>
+                    <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums">
+                      Thẻ {safeIndex + 1} / {cards.length}
+                    </span>
                   </div>
-                  {deck.description && (
-                    <p style={{ margin: "0 0 10px", fontSize: "0.84rem", color: "var(--color-text-muted)" }}>
-                      {deck.description}
-                    </p>
-                  )}
-                  <div style={{ display: "grid", gap: 8 }}>
-                    {deck.cards.map((c) => (
-                      <div
-                        key={c.source_card_id}
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: "var(--radius-sm)",
-                          background: "var(--color-surface)",
-                          color: "var(--color-text)",
-                          border: "1px solid var(--color-border)",
-                          fontSize: "0.86rem",
-                        }}
+                  <span
+                    className={`px-3 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm ${
+                      activeCard.anki_synced
+                        ? "text-light-primary dark:text-dark-primary"
+                        : "text-light-tertiary dark:text-dark-tertiary"
+                    }`}
+                  >
+                    {activeCard.anki_synced ? "✓ Đã vào Anki" : "Chưa đồng bộ"}
+                  </span>
+                </header>
+
+                {/* Flowing Gradient Progress Bar */}
+                <div className="w-full h-2 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low overflow-hidden">
+                  <div
+                    className="neon-progress-fill h-full rounded-full transition-all duration-surface-enter"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+
+                {/* 3D Perspective Tilt & Flip Card */}
+                <div className="perspective-stage">
+                  <div
+                    onPointerMove={(e) => handleTiltPointerMove(e, 4)}
+                    onPointerLeave={handleTiltPointerLeave}
+                    className="transition-transform duration-ambient-glow ease-ambient-glow"
+                  >
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={handleFlip}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleFlip();
+                        }
+                      }}
+                      aria-label="Thẻ ôn tập 3D, nhấn phím cách hoặc chạm để lật"
+                      className={`card-3d-inner relative w-full min-h-[260px] cursor-pointer ${
+                        flipped ? "is-flipped" : ""
+                      }`}
+                    >
+                      {/* FRONT: Vietnamese Prompt */}
+                      <article
+                        onPointerMove={handleGlowPointerMove}
+                        className="card-3d-face glow-surface neon-glass-card absolute inset-0 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col justify-between"
                       >
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                          <strong style={{ color: "var(--color-primary)" }}>{c.word_en}</strong>
-                          <span style={{ fontWeight: 600 }}>{c.meaning_vi}</span>
+                        <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap">
+                          <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-secondary dark:text-dark-secondary">
+                            Mặt trước · Tiếng Việt
+                          </span>
+                          {activeCard.lesson_title && (
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate max-w-[220px]">
+                              {activeCard.lesson_title}
+                            </span>
+                          )}
                         </div>
-                        {c.example_en && (
-                          <div style={{ marginTop: 4, color: "var(--color-text)" }}>
-                            <strong>Ví dụ:</strong> {c.example_en}
+
+                        <div className="relative z-10 my-auto text-center flex flex-col items-center gap-2 py-4">
+                          <h2 className="font-display text-headline-lg-mobile sm:text-headline-lg text-light-on-surface dark:text-dark-on-surface text-balance">
+                            {activeCard.front_vi}
+                          </h2>
+                          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            Hãy tự nhớ lại cụm tiếng Anh tự nhiên trước khi lật thẻ.
+                          </p>
+                        </div>
+
+                        <footer className="relative z-10 flex items-center justify-between pt-2 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          <span>Nhấn vào thẻ hoặc phím cách để lật</span>
+                          <span className="text-light-primary dark:text-dark-primary">Việt → Anh</span>
+                        </footer>
+                      </article>
+
+                      {/* BACK: English Answer + Note */}
+                      <article
+                        onPointerMove={handleGlowPointerMove}
+                        className="card-3d-face card-3d-back glow-surface neon-glass-card absolute inset-0 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-primary/50 dark:border-dark-primary/50 p-gutter-lg flex flex-col justify-between"
+                      >
+                        <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap">
+                          <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-primary dark:text-dark-primary">
+                            Mặt sau · Tiếng Anh
+                          </span>
+                          {activeCard.lesson_title && (
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate max-w-[220px]">
+                              {activeCard.lesson_title}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="relative z-10 my-auto flex flex-col items-center text-center gap-2 py-3">
+                          <div className="flex items-center justify-center gap-2 flex-wrap">
+                            <h2 className="font-display text-headline-lg-mobile sm:text-headline-lg text-light-primary dark:text-dark-primary">
+                              {activeCard.back_en}
+                            </h2>
+                            {ttsAvailable && (
+                              <button
+                                type="button"
+                                aria-label="Nghe phát âm"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  speakText(activeCard.back_en.split("/")[0], { lang: "en-US" });
+                                }}
+                                className="w-9 h-9 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center text-light-primary dark:text-dark-primary hover:scale-105 transition-transform"
+                              >
+                                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                                  volume_up
+                                </span>
+                              </button>
+                            )}
                           </div>
-                        )}
-                        {c.grammar_note && (
-                          <div style={{ marginTop: 2, color: "var(--color-text-muted)", fontSize: "0.82rem" }}>
-                            <strong>Ngữ pháp:</strong> {c.grammar_note}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                          {activeCard.note && (
+                            <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface max-w-md text-balance">
+                              {activeCard.note}
+                            </p>
+                          )}
+                        </div>
+
+                        <footer className="relative z-10 flex items-center justify-between pt-2 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          <span>Phím tắt: ← Trước · Phím cách Lật · → Tiếp</span>
+                          <span className="text-light-tertiary dark:text-dark-tertiary">
+                            Diễn đạt tự nhiên
+                          </span>
+                        </footer>
+                      </article>
+                    </div>
                   </div>
                 </div>
-              ))}
-            </div>
-          </section>
-        )}
 
-        {/* Interactive Active Recall Deck */}
-        {activeCard ? (
-          <section className="card" style={{ padding: 24, textAlign: "center" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                gap: 10,
-                flexWrap: "wrap",
-                fontSize: "0.85rem",
-                color: "var(--color-text-muted)",
-                marginBottom: 14,
-              }}
-            >
-              <span>
-                Ôn tập nhanh tại chỗ • Thẻ {safeIndex + 1} / {cards.length}
-              </span>
-              <span className={`badge ${activeCard.anki_synced ? "badge-success" : "badge-neutral"}`}>
-                {activeCard.anki_synced && <CheckCircle2 size={12} aria-hidden="true" />}
-                <span>{activeCard.anki_synced ? "Đã vào Anki" : "Chưa đồng bộ"}</span>
-              </span>
-            </div>
+                {/* Active Recall Navigation Controls */}
+                <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-1">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      spawnNeonRipple(e);
+                      handlePrev();
+                    }}
+                    className="ripple-host inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface active:scale-95"
+                  >
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      arrow_back
+                    </span>
+                    <span>Thẻ trước (←)</span>
+                  </button>
 
-            <SwapCard
-              cardKey={activeCard.id}
-              flipped={flipped}
-              onFlip={handleFlip}
-              onPrev={handlePrev}
-              onNext={handleNext}
-              frontLabel="Mặt trước (Tiếng Việt — Bấm để lật)"
-              backLabel="Mặt sau (Tiếng Anh)"
-              prevLabel="Thẻ trước"
-              nextLabel="Thẻ tiếp theo"
-              flipLabel="Lật thẻ"
-              front={
-                <>
-                  <div
-                    style={{
-                      fontSize: "1.24rem",
-                      fontWeight: 700,
-                      lineHeight: 1.5,
-                      color: "var(--color-text)",
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      spawnNeonRipple(e);
+                      handleFlip();
                     }}
+                    className="ripple-host neon-gradient-btn inline-flex items-center gap-1.5 px-5 py-2.5 rounded-md font-label text-label-lg"
                   >
-                    {activeCard.front_vi}
-                  </div>
-                  {activeCard.lesson_title && (
-                    <div
-                      style={{
-                        fontSize: "0.82rem",
-                        color: "var(--color-text-muted)",
-                        marginTop: 4,
-                      }}
-                    >
-                      Nguồn: {activeCard.lesson_title}
-                    </div>
-                  )}
-                </>
-              }
-              back={
-                <>
-                  <div
-                    style={{
-                      fontSize: "1.24rem",
-                      fontWeight: 700,
-                      lineHeight: 1.5,
-                      color: "var(--color-primary-hover)",
-                    }}
-                  >
-                    {activeCard.back_en}
-                  </div>
-                  {activeCard.note && (
-                    <div
-                      style={{
-                        fontSize: "0.92rem",
-                        lineHeight: 1.6,
-                        color: "var(--color-text-muted)",
-                        maxWidth: 520,
-                      }}
-                    >
-                      {activeCard.note}
-                    </div>
-                  )}
-                  {activeCard.lesson_title && (
-                    <div
-                      style={{
-                        fontSize: "0.8rem",
-                        color: "var(--color-text-subtle)",
-                        marginTop: 2,
-                      }}
-                    >
-                      Nguồn: {activeCard.lesson_title}
-                    </div>
-                  )}
-                </>
-              }
-              footer={
-                <span style={{ fontSize: "0.78rem", color: "var(--color-text-subtle)" }}>
-                  Phím tắt:{" "}
-                  <kbd
-                    style={{
-                      padding: "1px 6px",
-                      borderRadius: 6,
-                      border: "1px solid var(--color-border)",
-                      background: "var(--color-surface-warm)",
-                      color: "var(--color-text-muted)",
-                      fontSize: "0.74rem",
-                    }}
-                  >
-                    Space
-                  </kbd>{" "}
-                  để lật •{" "}
-                  <kbd
-                    style={{
-                      padding: "1px 6px",
-                      borderRadius: 6,
-                      border: "1px solid var(--color-border)",
-                      background: "var(--color-surface-warm)",
-                      color: "var(--color-text-muted)",
-                      fontSize: "0.74rem",
-                    }}
-                  >
-                    ←
-                  </kbd>{" "}
-                  /{" "}
-                  <kbd
-                    style={{
-                      padding: "1px 6px",
-                      borderRadius: 6,
-                      border: "1px solid var(--color-border)",
-                      background: "var(--color-surface-warm)",
-                      color: "var(--color-text-muted)",
-                      fontSize: "0.74rem",
-                    }}
-                  >
-                    →
-                  </kbd>{" "}
-                  để chuyển thẻ
-                </span>
-              }
-            />
-          </section>
-        ) : (
-          <div className="card" style={{ padding: 32, textAlign: "center", color: "var(--color-text-muted)" }}>
-            Chưa có thẻ nào. Hãy hoàn thành Lượt 2 (Revise) ở một bài dịch để hệ thống tự trích xuất thẻ từ lỗi của bạn!
-          </div>
-        )}
+                    <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                      autorenew
+                    </span>
+                    <span>Lật thẻ (Phím cách)</span>
+                  </button>
 
-        {/* Card Table */}
-        {cards.length > 0 && (
-          <section className="card" style={{ padding: 22 }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 10,
-                flexWrap: "wrap",
-                marginBottom: 12,
-              }}
-            >
-              <h2 style={{ fontSize: "1.05rem", margin: 0 }}>Tất cả thẻ đã lưu ({cards.length})</h2>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <span className="badge badge-success">Đã vào Anki: {syncedCount}</span>
-                <span className="badge badge-neutral">Chưa đồng bộ: {cards.length - syncedCount}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      spawnNeonRipple(e);
+                      handleNext();
+                    }}
+                    className="ripple-host inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface active:scale-95"
+                  >
+                    <span>Thẻ tiếp theo (→)</span>
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      arrow_forward
+                    </span>
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <div className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-xl text-center font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Chưa có thẻ ghi nhớ nào. Hãy hoàn thành một bài dịch hoặc bấm “Lưu thẻ” từ gợi ý để hệ thống lưu lại cụm từ hay cho bạn!
               </div>
-            </div>
+            )}
 
-            <div style={{ display: "grid", gap: 8 }}>
-              <AnimatePresence initial={false}>
-                {cards.map((c, idx) => {
-                  const isActive = activeCard?.id === c.id;
-                  return (
-                    <motion.div
-                      key={c.id}
-                      layout={!reduced}
-                      initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={reduced ? { opacity: 0 } : { opacity: 0, x: -12 }}
-                      transition={{ duration: 0.2, delay: reduced ? 0 : Math.min(idx * 0.02, 0.16) }}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 12,
-                        padding: "11px 14px",
-                        border: `1px solid ${isActive ? "var(--color-primary-border)" : "var(--color-border)"}`,
-                        background: isActive ? "var(--color-surface-amber)" : "var(--color-surface-warm)",
-                        borderRadius: "var(--radius-md)",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div style={{ flex: 1, minWidth: 200 }}>
-                        <div style={{ fontWeight: 700, color: "var(--color-text)" }}>{c.front_vi}</div>
-                        <div style={{ color: "var(--color-primary-hover)", fontWeight: 600 }}>{c.back_en}</div>
-                        {c.note && (
-                          <div style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", marginTop: 2 }}>
-                            {c.note}
+            {/* 4. All Saved Cards List */}
+            {cards.length > 0 && (
+              <section className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+                <header className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                    Danh sách tất cả thẻ đã lưu ({cards.length})
+                  </h2>
+                  <div className="flex items-center gap-2 font-label text-label-sm tabular-nums">
+                    <span className="px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary">
+                      Đã đồng bộ: {syncedCount}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-tertiary dark:text-dark-tertiary">
+                      Chưa đồng bộ: {cards.length - syncedCount}
+                    </span>
+                  </div>
+                </header>
+
+                <div className="flex flex-col gap-gutter-sm">
+                  <AnimatePresence initial={false}>
+                    {cards.map((c, idx) => {
+                      const isActive = activeCard?.id === c.id;
+                      return (
+                        <motion.div
+                          key={c.id}
+                          layout={!reduced}
+                          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={reduced ? { opacity: 0 } : { opacity: 0, x: -12 }}
+                          transition={{
+                            duration: 0.2,
+                            delay: reduced ? 0 : Math.min(idx * 0.02, 0.16),
+                          }}
+                          className={`rounded-lg border p-3.5 flex items-center justify-between gap-3 flex-wrap transition-colors ${
+                            isActive
+                              ? "bg-light-surface-container-low dark:bg-dark-surface-container-high border-light-primary dark:border-dark-primary"
+                              : "bg-light-surface-container-low/60 dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant"
+                          }`}
+                        >
+                          <div className="flex-1 min-w-[200px]">
+                            <div className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                              {c.front_vi}
+                            </div>
+                            <div className="font-mono text-mono-md text-light-primary dark:text-dark-primary mt-0.5">
+                              {c.back_en}
+                            </div>
+                            {c.note && (
+                              <div className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                                {c.note}
+                              </div>
+                            )}
+                            {c.lesson_title && (
+                              <div className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant opacity-80 mt-0.5">
+                                Nguồn: {c.lesson_title}
+                              </div>
+                            )}
                           </div>
-                        )}
-                        {c.lesson_title && (
-                          <div style={{ fontSize: "0.78rem", color: "var(--color-text-subtle)", marginTop: 2 }}>
-                            Nguồn: {c.lesson_title}
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFlipped(false);
+                                setReviewIndex(idx);
+                              }}
+                              className={`px-3 py-1 rounded-md border font-label text-label-sm ${
+                                isActive
+                                  ? "bg-light-primary dark:bg-dark-primary border-transparent text-light-on-primary dark:text-dark-on-primary"
+                                  : "bg-light-surface-container-lowest dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface"
+                              }`}
+                            >
+                              {isActive ? "Đang ôn" : "Ôn thẻ"}
+                            </button>
+
+                            <span
+                              className={`px-2.5 py-1 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm ${
+                                c.anki_synced
+                                  ? "text-light-primary dark:text-dark-primary"
+                                  : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                              }`}
+                            >
+                              {c.anki_synced ? "Đã vào Anki" : "Chưa đồng bộ"}
+                            </span>
+
+                            <button
+                              type="button"
+                              aria-label={`Xóa thẻ ${c.front_vi}`}
+                              onClick={async () => {
+                                await api.deleteFlashcard(c.id);
+                                await loadCards();
+                              }}
+                              className="w-8 h-8 rounded-md flex items-center justify-center text-light-error dark:text-dark-error hover:bg-light-error-container dark:hover:bg-dark-error-container transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                                delete
+                              </span>
+                            </button>
                           </div>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+                </div>
+              </section>
+            )}
+          </div>
+
+          {/* RIGHT COLUMN (5 cols): 2. Topic Grouped Deck Preview */}
+          <aside className="lg:col-span-5 neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+            <header className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className="material-symbols-outlined text-title-lg text-light-secondary dark:text-dark-secondary"
+                  style={{ fontVariationSettings: "'FILL' 1" }}
+                  aria-hidden="true"
+                >
+                  auto_awesome
+                </span>
+                <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                  Bộ thẻ theo chủ đề
+                </h2>
+              </div>
+              {topicDecks && topicDecks.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums">
+                    {topicDecks.length} nhóm
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Đóng xem trước bộ thẻ chủ đề"
+                    onClick={() => setTopicDecks(null)}
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
+                  >
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      close
+                    </span>
+                  </button>
+                </div>
+              )}
+            </header>
+
+            {topicDecks && topicDecks.length > 0 ? (
+              <div className="flex flex-col gap-gutter-md">
+                {topicDecks.map((deck, dIdx) => (
+                  <div
+                    key={`${deck.topic}-${dIdx}`}
+                    style={{ animationDelay: `${dIdx * 60}ms` }}
+                    className="stagger-item rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                          {deck.topic}
+                        </h3>
+                        {deck.description && (
+                          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            {deck.description}
+                          </p>
                         )}
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          style={{ padding: "4px 10px", fontSize: "0.78rem" }}
-                          onClick={() => {
-                            setFlipped(false);
-                            setReviewIndex(idx);
-                          }}
+                      <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums">
+                        {deck.cards.length} thẻ
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col gap-2 pt-1">
+                      {deck.cards.map((c) => (
+                        <div
+                          key={c.source_card_id}
+                          className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container p-3 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-col gap-1"
                         >
-                          {isActive ? "Đang ôn" : "Ôn thẻ"}
-                        </button>
-                        <span className={`badge ${c.anki_synced ? "badge-success" : "badge-neutral"}`}>
-                          {c.anki_synced && <CheckCircle2 size={12} aria-hidden="true" />}
-                          <span>{c.anki_synced ? "Đã vào Anki" : "Chưa đồng bộ"}</span>
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-danger-outline"
-                          style={{ padding: "5px 8px" }}
-                          aria-label={`Xóa thẻ ${c.front_vi}`}
-                          onClick={async () => {
-                            await api.deleteFlashcard(c.id);
-                            await loadCards();
-                          }}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </motion.div>
-                  );
-                })}
-              </AnimatePresence>
-            </div>
-          </section>
-        )}
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-mono text-mono-md text-light-primary dark:text-dark-primary">
+                              {c.word_en}
+                            </span>
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              {c.meaning_vi}
+                            </span>
+                          </div>
+                          {c.example_en && (
+                            <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface italic">
+                              “{c.example_en}”
+                            </p>
+                          )}
+                          {c.grammar_note && (
+                            <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              <strong>Ghi chú:</strong> {c.grammar_note}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-dashed border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg text-center flex flex-col items-center gap-2">
+                <span
+                  className="material-symbols-outlined text-headline-sm text-light-tertiary dark:text-dark-tertiary"
+                  aria-hidden="true"
+                >
+                  workspaces
+                </span>
+                <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Chọn bài học ở thanh phía trên và bấm <strong>“Gom chủ đề &amp; Gửi lên điện thoại”</strong> để trợ lý tự phân loại thẻ theo nhóm ý nghĩa, kèm ví dụ và ghi chú ngữ pháp.
+                </p>
+              </div>
+            )}
+          </aside>
+        </div>
       </div>
     </MotionConfig>
   );

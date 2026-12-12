@@ -11,12 +11,6 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 import type { Lesson, StreakInfo } from "./types";
 
-const ThreeFloatingBackground = lazy(() =>
-  import("./components/ThreeFloatingBackground").then((m) => ({
-    default: m.ThreeFloatingBackground,
-  }))
-);
-
 const ChristmasSceneOverlay = lazy(() =>
   import("./components/ChristmasSceneOverlay").then((m) => ({
     default: m.ChristmasSceneOverlay,
@@ -70,8 +64,8 @@ export function App() {
     } catch (err) {
       setBackendError(
         err instanceof Error
-          ? `Không thể kết nối Backend (${err.message}). Hãy chắc chắn máy chủ FastAPI đang chạy.`
-          : "Không thể kết nối Backend."
+          ? `Không thể kết nối máy chủ học tập (${err.message}). Hãy chắc chắn ứng dụng nền đang chạy.`
+          : "Không thể kết nối máy chủ học tập."
       );
     }
   }, []);
@@ -100,83 +94,77 @@ export function App() {
   };
 
   return (
-    <>
+    <div className="min-h-screen bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased selection:bg-light-primary-container dark:selection:bg-dark-primary-container selection:text-light-on-primary-container dark:selection:text-dark-on-primary-container">
       <Suspense fallback={null}>
-        <ThreeFloatingBackground theme={theme} />
         <ChristmasSceneOverlay theme={theme} />
       </Suspense>
 
-      <div className="app-shell">
-      <Navbar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        streakDays={streak?.current_streak ?? 0}
-        studiedToday={Boolean(streak?.studied_today)}
-        onOpenCalendar={() => setCalendarOpen(true)}
-        ankiConnected={ankiConnected}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
+      <div className="relative z-10 min-h-screen flex flex-col">
+        <Navbar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          streakDays={streak?.current_streak ?? 0}
+          studiedToday={Boolean(streak?.studied_today)}
+          onOpenCalendar={() => setCalendarOpen(true)}
+          ankiConnected={ankiConnected}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
 
-      <main className="main-container">
-        {backendError && (
-          <div
-            role="alert"
-            className="card"
-            style={{
-              padding: "12px 16px",
-              marginBottom: 16,
-              background: "var(--color-danger-soft)",
-              color: "var(--color-danger)",
-              fontWeight: 600,
-            }}
-          >
-            {backendError}
-          </div>
-        )}
+        <main className="flex-1 max-w-[1280px] w-full mx-auto px-gutter-md sm:px-page-margin py-gutter-lg pb-24 flex flex-col gap-gutter-lg">
+          {backendError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-light-error-container dark:bg-dark-error-container border border-light-error/30 dark:border-dark-error/40 text-light-on-error-container dark:text-dark-on-error-container px-4 py-3 font-label text-label-lg flex items-center gap-2"
+            >
+              <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                warning
+              </span>
+              <span>{backendError}</span>
+            </div>
+          )}
 
-        {activeTab === "workspace" && (
-          <WorkspacePage
-            lessons={lessons}
-            selectedLessonId={selectedLessonId}
-            onSelectLesson={setSelectedLessonId}
-            onRefreshLessons={refreshLessons}
-            onGoToFlashcards={() => setActiveTab("flashcards")}
-            streak={streak}
-            onRefreshStreak={refreshStreak}
-            onOpenCalendar={() => setCalendarOpen(true)}
-          />
-        )}
+          {activeTab === "workspace" && (
+            <WorkspacePage
+              lessons={lessons}
+              selectedLessonId={selectedLessonId}
+              onSelectLesson={setSelectedLessonId}
+              onRefreshLessons={refreshLessons}
+              onGoToFlashcards={() => setActiveTab("flashcards")}
+              streak={streak}
+              onRefreshStreak={refreshStreak}
+            />
+          )}
 
-        {activeTab === "library" && (
-          <LibraryPage
-            lessons={lessons}
-            onRefreshLessons={refreshLessons}
-            onOpenLesson={(id) => {
-              setSelectedLessonId(id);
-              setActiveTab("workspace");
-            }}
-          />
-        )}
+          {activeTab === "library" && (
+            <LibraryPage
+              lessons={lessons}
+              onRefreshLessons={refreshLessons}
+              onOpenLesson={(id) => {
+                setSelectedLessonId(id);
+                setActiveTab("workspace");
+              }}
+            />
+          )}
 
-        {activeTab === "flashcards" && <FlashcardsPage />}
+          {activeTab === "flashcards" && <FlashcardsPage />}
 
-        {activeTab === "analytics" && <AnalyticsPage />}
+          {activeTab === "analytics" && <AnalyticsPage />}
 
-        {activeTab === "settings" && <SettingsPage onAnkiStatusChange={setAnkiConnected} />}
-      </main>
+          {activeTab === "settings" && <SettingsPage onAnkiStatusChange={setAnkiConnected} />}
+        </main>
 
-      <StreakCalendarDialog
-        open={calendarOpen}
-        onClose={() => setCalendarOpen(false)}
-        streak={streak}
-        onCheckinToday={handleCheckinToday}
-        theme={theme}
-      />
+        <StreakCalendarDialog
+          open={calendarOpen}
+          onClose={() => setCalendarOpen(false)}
+          streak={streak}
+          onCheckinToday={handleCheckinToday}
+          theme={theme}
+        />
 
-      <ChristmasMusicPlayer />
+        <ChristmasMusicPlayer />
       </div>
-    </>
+    </div>
   );
 }
 

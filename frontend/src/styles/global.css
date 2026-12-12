@@ -1,4 +1,9 @@
 @import "./tokens.css";
+@import "./stitch-effects.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 *,
 *::before,
@@ -73,9 +78,9 @@ dialog::backdrop {
 
 .main-container {
   width: 100%;
-  max-width: 1360px;
+  max-width: 1320px;
   margin: 0 auto;
-  padding: 20px 24px 48px;
+  padding: 24px 28px 56px;
   flex: 1;
 }
 
@@ -195,19 +200,33 @@ dialog::backdrop {
   top: 0;
   z-index: 30;
   background: var(--color-navbar-bg);
-  backdrop-filter: blur(8px);
-  border-bottom: 2px solid var(--color-primary-soft);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .navbar-inner {
-  max-width: 1360px;
+  max-width: 1320px;
   margin: 0 auto;
-  padding: 12px 24px;
+  padding: 10px 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
+}
+
+.anki-status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-subtle);
+  flex-shrink: 0;
+}
+
+.anki-status-dot--connected {
+  background: var(--color-success);
+  box-shadow: 0 0 0 3px var(--color-success-soft);
 }
 
 .brand {
@@ -276,7 +295,7 @@ dialog::backdrop {
 .workspace-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 20px;
+  gap: 24px;
   align-items: start;
 }
 
@@ -297,13 +316,13 @@ dialog::backdrop {
 
 .passage-text {
   font-size: 1.05rem;
-  line-height: 1.85;
+  line-height: 1.9;
   letter-spacing: 0.005em;
   color: var(--color-text);
   white-space: pre-line;
   background: var(--color-surface-warm);
-  border-left: 4px solid var(--color-primary);
-  padding: 18px 20px;
+  border-left: 3px solid var(--color-primary);
+  padding: 20px 22px;
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
 }
 
@@ -1276,14 +1295,7 @@ dialog.streak-dialog:modal {
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--color-card-border);
   box-shadow: var(--color-card-shadow);
-  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .card:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--color-card-shadow-hover);
-  }
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 
@@ -1476,11 +1488,21 @@ dialog.streak-dialog:modal {
 .bookshelf-plank {
   height: 16px;
   margin-top: -2px;
-  border-radius: 6px;
-  background: linear-gradient(180deg, #d97706 0%, #b45309 45%, #78350f 100%);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #d7e3f5 0%, #b9cae4 55%, #93a7c5 100%);
+  border: 1px solid rgba(9, 100, 68, 0.16);
   box-shadow:
-    inset 0 2px 2px rgba(254, 243, 199, 0.4),
-    0 10px 18px rgba(120, 53, 15, 0.22);
+    inset 0 2px 2px rgba(255, 255, 255, 0.7),
+    0 10px 20px rgba(19, 28, 39, 0.14);
+}
+
+:root[data-theme="dark"] .bookshelf-plank,
+:root.dark .bookshelf-plank {
+  background: linear-gradient(180deg, #2b3848 0%, #1b2533 55%, #0f1722 100%);
+  border: 1px solid rgba(136, 214, 175, 0.24);
+  box-shadow:
+    inset 0 1px 2px rgba(136, 214, 175, 0.25),
+    0 12px 24px rgba(0, 0, 0, 0.45);
 }
 
 /* Open Book Modal */
@@ -1488,9 +1510,9 @@ dialog.streak-dialog:modal {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(24, 24, 27, 0.52);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(11, 20, 31, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1533,12 +1555,12 @@ dialog.streak-dialog:modal {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 14px 1.25fr;
-  background: #fffdf7;
-  border: 6px solid #9a3412;
-  border-radius: 14px;
+  background: var(--color-surface);
+  border: 5px solid var(--color-primary-border);
+  border-radius: 16px;
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.35),
-    inset 0 0 36px rgba(217, 119, 6, 0.08);
+    0 24px 60px rgba(0, 0, 0, 0.4),
+    0 0 28px rgba(136, 214, 175, 0.14);
   overflow: hidden;
   max-height: 82vh;
 }
@@ -1552,7 +1574,7 @@ dialog.streak-dialog:modal {
   height: 34px;
   border-radius: 50%;
   border: 1px solid var(--color-border);
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--color-surface-warm);
   color: var(--color-text);
   display: inline-flex;
   align-items: center;
@@ -1571,7 +1593,7 @@ dialog.streak-dialog:modal {
 }
 
 .open-book-page-left {
-  background: linear-gradient(90deg, #fffdf7 88%, #f5ebd6 100%);
+  background: linear-gradient(90deg, var(--color-surface) 88%, var(--color-surface-warm) 100%);
   justify-content: space-between;
   gap: 18px;
 }
@@ -1579,14 +1601,14 @@ dialog.streak-dialog:modal {
 .open-book-gutter {
   background: linear-gradient(
     90deg,
-    rgba(120, 53, 15, 0.18) 0%,
-    rgba(120, 53, 15, 0.34) 50%,
-    rgba(120, 53, 15, 0.16) 100%
+    rgba(19, 28, 39, 0.14) 0%,
+    rgba(19, 28, 39, 0.34) 50%,
+    rgba(19, 28, 39, 0.14) 100%
   );
 }
 
 .open-book-page-right {
-  background: linear-gradient(270deg, #fffdf7 90%, #f5ebd6 100%);
+  background: linear-gradient(270deg, var(--color-surface) 90%, var(--color-surface-warm) 100%);
   overflow: hidden;
 }
 
@@ -1615,8 +1637,8 @@ dialog.streak-dialog:modal {
   font-size: 0.9rem;
   color: var(--color-text-muted);
   padding: 12px 14px;
-  background: rgba(255, 247, 237, 0.75);
-  border: 1px solid var(--color-primary-soft);
+  background: var(--color-surface-warm);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
 
@@ -1632,10 +1654,10 @@ dialog.streak-dialog:modal {
   gap: 8px;
   font-weight: 700;
   font-size: 0.92rem;
-  color: var(--color-amber);
+  color: var(--color-primary);
   margin-bottom: 12px;
   padding-bottom: 8px;
-  border-bottom: 1px dashed var(--color-primary-border);
+  border-bottom: 1px dashed var(--color-border);
 }
 
 .open-book-content-body {
@@ -1662,7 +1684,7 @@ dialog.streak-dialog:modal {
 
   .open-book-page-left,
   .open-book-page-right {
-    background: #fffdf7;
+    background: var(--color-surface);
   }
 }
 

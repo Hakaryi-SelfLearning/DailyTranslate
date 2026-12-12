@@ -11,6 +11,7 @@ from services.llm_service import (
     LlmApiError,
     diagnose_round_1,
     evaluate_round_2,
+    explain_vocab_in_context,
     generate_scaffolding,
     group_flashcards_by_topic,
 )
@@ -230,6 +231,13 @@ class FlashcardCreate(BaseModel):
     front_vi: str
     back_en: str
     note: str = ""
+
+
+class VocabExplainRequest(BaseModel):
+    lesson_id: int | None = None
+    term: str
+    english_sentence: str = ""
+    vietnamese_context: str = ""
 
 
 class DraftRequest(BaseModel):
@@ -667,6 +675,43 @@ async def revise_lesson_round_2(lesson_id: int, payload: DraftRequest) -> dict[s
         conn.commit()
         result["saved_cards"] = saved_cards
         return result
+    finally:
+        conn.close()
+
+
+@app.post("/api/vocab/explain")
+async def explain_vocab(payload: VocabExplainRequest) -> dict[str, Any]:
+    if not payload.term.strip():
+        raise HTTPException(status_code=400, detail="Vui lòng cung cấp từ hoặc cụm từ cần tra nghĩa.")
+
+    conn = get_connection()
+    try:
+        config = _get_settings_dict(conn)
+        vi_context = payload.vietnamese_context.strip()
+        if not vi_context and payload.lesson_id is not None:
+            row = conn.execute(
+                """
+                SELECT a.raw_text FROM lessons l
+                JOIN articles a ON a.id = l.article_id
+                WHERE l.id = ?
+                """,
+                (payload.lesson_id,),
+            ).fetchone()
+            if row:
+                vi_context = row["raw_text"]
+
+        result = await explain_vocab_in_context(
+            payload.term,
+            payload.english_sentence,
+            vi_context,
+            config,
+        )
+        return {
+            "meaning_vi": result.get("meaning_vi", ""),
+            "note": result.get("note", ""),
+            "example_en": payload.english_sentence.strip(),
+            "offline": bool(result.get("offline", False)),
+        }
     finally:
         conn.close()
 

@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, FilePlus2, Plus, Rss, Sparkles, Trash2 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import { api } from "../api/client";
-import { LibraryCat } from "../components/CartoonCats";
 import { LessonBookshelf } from "../components/LessonBookshelf";
-import { Chips, SearchCard, type ChipItem } from "../components/pin-ui";
 import type { Lesson, RssPreset } from "../types";
+import { handleGlowPointerMove, spawnNeonRipple } from "../utils/interactiveEffects";
 
 type LessonFilter = "all" | "pending" | "completed";
 
@@ -30,7 +28,7 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
 
   // Add RSS source form & collapsible manual form
   const [showAddRss, setShowAddRss] = useState(false);
-  const [showManualForm, setShowManualForm] = useState(true);
+  const [showManualForm, setShowManualForm] = useState(false);
   const [newRssName, setNewRssName] = useState("");
   const [newRssUrl, setNewRssUrl] = useState("");
   const [newRssCategory, setNewRssCategory] = useState("Giao tiếp / Đời thường");
@@ -45,15 +43,11 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  const lessonFilterItems: ChipItem[] = useMemo(() => {
-    const completedCount = lessons.filter((l) => l.status === "completed").length;
-    const pendingCount = lessons.length - completedCount;
-    return [
-      { id: "all", label: "Tất cả", badge: lessons.length },
-      { id: "pending", label: "Chưa xong", badge: pendingCount },
-      { id: "completed", label: "Đã hoàn thành", badge: completedCount },
-    ];
-  }, [lessons]);
+  const completedCount = useMemo(
+    () => lessons.filter((l) => l.status === "completed").length,
+    [lessons]
+  );
+  const pendingCount = lessons.length - completedCount;
 
   const filteredLessons = useMemo(() => {
     return lessons.filter((lesson) => {
@@ -75,7 +69,7 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
   const safePage = Math.min(currentPage, totalPages);
   const paginatedLessons = filteredLessons.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const rssCategoryItems: ChipItem[] = useMemo(() => {
+  const rssCategoryItems = useMemo(() => {
     const categories = Array.from(
       new Set(rssPresets.map((p) => p.category.trim()).filter(Boolean))
     );
@@ -100,7 +94,11 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
     return rssPresets.filter((p) => p.category.trim() === activeRssCategory);
   }, [rssPresets, activeRssCategory]);
 
-  // Native <dialog> for delete lesson confirmation
+  const manualWordCount = useMemo(() => {
+    const trimmed = rawText.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  }, [rawText]);
+
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const [pendingDeleteLesson, setPendingDeleteLesson] = useState<Lesson | null>(null);
 
@@ -120,9 +118,11 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
     try {
       const res = await api.ingestRss(preset.url, preset.name, 1);
       await onRefreshLessons();
-      setStatusMsg(`Đã tải và tách từ (~150 từ) thành công ${res.created_count} bài mới từ ${preset.name}!`);
+      setStatusMsg(
+        `Đã tải và chia đoạn (~150 từ) thành công ${res.created_count} bài mới từ ${preset.name}!`
+      );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Không thể tải RSS.");
+      setErrorMsg(err instanceof Error ? err.message : "Không thể tải bài từ kênh tin này.");
     } finally {
       setLoadingRssId(null);
     }
@@ -137,13 +137,15 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
       await onRefreshLessons();
       if (res.created_count > 0) {
         setStatusMsg(
-          `Nạp tự động thành công ${res.created_count} bài mới (~150 từ) từ ${res.sources_checked} nguồn đang bật!`
+          `Lấy tự động thành công ${res.created_count} bài mới (~150 từ) từ ${res.sources_checked} kênh đang bật!`
         );
       } else {
-        setStatusMsg("Đã kiểm tra các nguồn bật 'Nạp tự động' — hiện chưa có bài mới hơn các bài đã lưu.");
+        setStatusMsg(
+          "Đã kiểm tra các kênh bật 'Tự động' — hiện chưa có bài mới hơn các bài đã lưu."
+        );
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Lỗi khi nạp tự động từ RSS.");
+      setErrorMsg(err instanceof Error ? err.message : "Lỗi khi lấy bài tự động từ kênh tin.");
     } finally {
       setAutoFetching(false);
     }
@@ -154,7 +156,7 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
       const updated = await api.toggleRssSource(preset.id, !preset.auto_fetch);
       setRssPresets((prev) => prev.map((p) => (p.id === preset.id ? updated : p)));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Không thể cập nhật trạng thái nguồn.");
+      setErrorMsg(err instanceof Error ? err.message : "Không thể cập nhật trạng thái kênh tin.");
     }
   };
 
@@ -164,9 +166,9 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
     try {
       await api.deleteRssSource(preset.id);
       setRssPresets((prev) => prev.filter((p) => p.id !== preset.id));
-      setStatusMsg(`Đã xóa nguồn "${preset.name}".`);
+      setStatusMsg(`Đã xóa kênh "${preset.name}".`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Không thể xóa nguồn RSS.");
+      setErrorMsg(err instanceof Error ? err.message : "Không thể xóa kênh tin.");
     }
   };
 
@@ -179,8 +181,8 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
       const created = await api.createRssSource({
         name: newRssName.trim(),
         url: newRssUrl.trim(),
-        category: newRssCategory.trim(),
-        description: newRssDesc.trim() || "Nguồn RSS tự thêm phục vụ tự học cá nhân.",
+        category: newRssCategory.trim() || "Giao tiếp / Đời thường",
+        description: newRssDesc.trim() || "Kênh bài đọc tự thêm phục vụ tự học cá nhân.",
         auto_fetch: true,
       });
       setRssPresets((prev) => [...prev, created]);
@@ -188,9 +190,9 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
       setNewRssUrl("");
       setNewRssDesc("");
       setShowAddRss(false);
-      setStatusMsg(`Đã thêm nguồn "${created.name}" và bật Nạp tự động!`);
+      setStatusMsg(`Đã thêm kênh "${created.name}" và bật lấy bài tự động!`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Không thể thêm nguồn RSS.");
+      setErrorMsg(err instanceof Error ? err.message : "Không thể thêm kênh tin.");
     }
   };
 
@@ -204,7 +206,7 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
       const res = await api.ingestText({
         title: title.trim(),
         raw_text: rawText.trim(),
-        source_name: "Tự nhập / Transcript",
+        source_name: "Tự nhập / Lời thoại",
         source_url: sourceUrl.trim(),
         author: author.trim() || "Sưu tầm cá nhân",
       });
@@ -212,9 +214,12 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
       setTitle("");
       setRawText("");
       setSourceUrl("");
-      setStatusMsg(`Đã tạo ${res.created_count} đoạn luyện dịch (~150 từ) và sinh giàn giáo gợi ý!`);
+      setShowManualForm(false);
+      setStatusMsg(
+        `Đã tạo ${res.created_count} đoạn luyện dịch (~150 từ) và chuẩn bị sẵn gợi ý học tập!`
+      );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Lỗi khi xử lý văn bản.");
+      setErrorMsg(err instanceof Error ? err.message : "Lỗi khi xử lý nội dung bài viết.");
     } finally {
       setSubmittingText(false);
     }
@@ -230,6 +235,7 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
     try {
       await api.deleteLesson(pendingDeleteLesson.id);
       await onRefreshLessons();
+      setStatusMsg(`Đã xóa bài "${pendingDeleteLesson.title}".`);
     } finally {
       deleteDialogRef.current?.close();
       setPendingDeleteLesson(null);
@@ -244,126 +250,290 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
 
   return (
     <MotionConfig reducedMotion="user">
-      <div style={{ display: "grid", gap: 20 }}>
+      <div className="flex flex-col gap-gutter-lg">
+        {/* Hero Header + Collapsible Manual / Transcript Import */}
         <section
-          className="card"
-          style={{
-            padding: "14px 20px",
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            background: "var(--color-mascot-bg)",
-            borderColor: "var(--color-primary-border)",
-          }}
+          onPointerMove={handleGlowPointerMove}
+          className="hero-aurora-bar glow-surface rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md"
         >
-          <LibraryCat />
-          <div>
-            <h1 style={{ fontSize: "1.15rem", margin: "0 0 2px" }}>Kho Bài Học & Nguồn Đời Sống</h1>
-            <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--color-text-muted)" }}>
-              Mèo Cam đã sẵn sàng giúp bạn nạp bài ~150 từ mỗi ngày để giữ chuỗi streak thật nhẹ nhàng!
-            </p>
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+            <div className="flex items-start sm:items-center gap-gutter-md">
+              <div className="animate-ornament w-12 h-12 sm:w-14 sm:h-14 rounded-lg bg-light-primary/15 dark:bg-dark-primary/15 border border-light-primary/30 dark:border-dark-primary/40 flex items-center justify-center text-light-primary dark:text-dark-primary shadow-md shrink-0">
+                <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
+                  library_books
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <h1 className="font-display text-headline-lg-mobile sm:text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+                  Kho Bài Học &amp; Nguồn Đời Sống
+                </h1>
+                <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+                  Quản lý bài luyện dịch (~150 từ/bài), lấy bài tự động từ kênh tin hoặc dán lời thoại từ kênh nghe nói.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              aria-expanded={showManualForm}
+              aria-controls="manual-import-panel"
+              onClick={(e) => {
+                spawnNeonRipple(e);
+                setShowManualForm((v) => !v);
+              }}
+              className="ripple-host btn-neon-primary inline-flex items-center justify-center gap-1.5 px-gutter-md py-2.5 rounded-md bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg shadow-md transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95 shrink-0"
+            >
+              <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                {showManualForm ? "expand_less" : "podcasts"}
+              </span>
+              <span>{showManualForm ? "Thu gọn biểu mẫu" : "Thêm bài viết / Lời thoại"}</span>
+            </button>
           </div>
+
+          {/* Collapsible Manual Text / Podcast & YouTube Transcript Form */}
+          <AnimatePresence initial={false}>
+            {showManualForm && (
+              <motion.form
+                id="manual-import-panel"
+                key="manual-import-panel"
+                onSubmit={handleIngestText}
+                initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0, y: -6 }}
+                animate={reduced ? { opacity: 1 } : { opacity: 1, height: "auto", y: 0 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0, y: -6 }}
+                transition={disclosureTransition}
+                style={{ overflow: "hidden" }}
+                className="relative z-10 pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant grid grid-cols-1 md:grid-cols-12 gap-gutter-md"
+              >
+                <div className="md:col-span-5 flex flex-col gap-1">
+                  <label
+                    htmlFor="manual-title"
+                    className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    Tiêu đề bài học *
+                  </label>
+                  <input
+                    id="manual-title"
+                    type="text"
+                    required
+                    placeholder="Ví dụ: Cách giữ bình tĩnh khi làm việc từ xa"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+                  />
+                </div>
+
+                <div className="md:col-span-3 flex flex-col gap-1">
+                  <label
+                    htmlFor="manual-author"
+                    className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    Tác giả / Kênh
+                  </label>
+                  <input
+                    id="manual-author"
+                    type="text"
+                    value={author}
+                    onChange={(e) => setAuthor(e.target.value)}
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+                  />
+                </div>
+
+                <div className="md:col-span-4 flex flex-col gap-1">
+                  <label
+                    htmlFor="manual-url"
+                    className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    Đường dẫn nguồn (nếu có)
+                  </label>
+                  <input
+                    id="manual-url"
+                    type="url"
+                    placeholder="https://..."
+                    value={sourceUrl}
+                    onChange={(e) => setSourceUrl(e.target.value)}
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+                  />
+                </div>
+
+                <div className="md:col-span-12 flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="manual-text"
+                      className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    >
+                      Nội dung tiếng Việt (nếu dài hơn 200 từ sẽ tự chia thành đoạn ngắn ~150 từ) *
+                    </label>
+                    <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums">
+                      {manualWordCount} / 150 từ
+                    </span>
+                  </div>
+                  <textarea
+                    id="manual-text"
+                    rows={4}
+                    required
+                    placeholder="Dán đoạn văn bản tiếng Việt hoặc lời thoại từ video / radio..."
+                    value={rawText}
+                    onChange={(e) => setRawText(e.target.value)}
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-3 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+                  />
+                </div>
+
+                <div className="md:col-span-12 flex items-center justify-end gap-gutter-sm">
+                  <button
+                    type="button"
+                    onClick={() => setShowManualForm(false)}
+                    className="px-4 py-2 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    Đóng
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingText}
+                    className="btn-neon-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-sm disabled:opacity-55"
+                  >
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      add
+                    </span>
+                    <span>
+                      {submittingText ? "Đang chia đoạn & chuẩn bị gợi ý..." : "Tạo bài luyện dịch (~150 từ)"}
+                    </span>
+                  </button>
+                </div>
+              </motion.form>
+            )}
+          </AnimatePresence>
         </section>
 
+        {/* Status / Error Banner */}
         <AnimatePresence>
           {statusMsg && (
             <motion.div
               key="library-status"
-              className="card"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              style={{
-                padding: "12px 16px",
-                background: "var(--color-success-soft)",
-                borderColor: "var(--color-success-border)",
-                color: "var(--color-success)",
-                fontWeight: 600,
-              }}
+              className="xmas-bright-box rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-primary/40 dark:border-dark-primary/40 px-4 py-3 flex items-center justify-between gap-2 text-light-primary dark:text-dark-primary font-label text-label-lg"
             >
-              {statusMsg}
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                  check_circle
+                </span>
+                <span>{statusMsg}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng thông báo"
+                onClick={() => setStatusMsg(null)}
+                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
+              >
+                <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                  close
+                </span>
+              </button>
             </motion.div>
           )}
           {errorMsg && (
             <motion.div
               key="library-error"
-              className="card"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              style={{
-                padding: "12px 16px",
-                background: "var(--color-danger-soft)",
-                borderColor: "var(--color-danger-border)",
-                color: "var(--color-danger)",
-                fontWeight: 600,
-              }}
+              className="rounded-xl bg-light-error-container dark:bg-dark-error-container border border-light-error/30 dark:border-dark-error/40 px-4 py-3 flex items-center justify-between gap-2 text-light-on-error-container dark:text-dark-on-error-container font-label text-label-lg"
             >
-              {errorMsg}
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                  error
+                </span>
+                <span>{errorMsg}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng thông báo lỗi"
+                onClick={() => setErrorMsg(null)}
+                className="w-7 h-7 rounded-full flex items-center justify-center"
+              >
+                <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                  close
+                </span>
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Saved Lessons Bookshelf */}
-        <section className="card" style={{ padding: 22 }}>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 10,
-              flexWrap: "wrap",
-              marginBottom: 14,
-            }}
-          >
+        {/* 1. Saved Lessons 3D Bookshelf (Full-Width) */}
+        <section className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
             <div>
-              <h2 style={{ fontSize: "1.1rem", margin: 0 }}>Kệ sách bài học đã lưu ({lessons.length})</h2>
-              <p style={{ margin: "4px 0 0", fontSize: "0.84rem", color: "var(--color-text-muted)" }}>
-                Bấm vào một cuốn sách để mở xem nội dung, sau đó chọn mở bài học để luyện dịch.
+              <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface flex items-center gap-2">
+                <span className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary" aria-hidden="true">
+                  shelves
+                </span>
+                <span>Kệ sách bài học đã lưu ({lessons.length})</span>
+              </h2>
+              <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                Bấm vào một cuốn sách trên kệ để mở xem nội dung và bắt đầu luyện dịch.
               </p>
             </div>
             {totalPages > 1 && (
-              <span style={{ fontSize: "0.84rem", color: "var(--color-text-muted)", fontWeight: 600 }}>
+              <span className="px-3 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                 Trang {safePage} / {totalPages}
               </span>
             )}
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gap: 12,
-              marginBottom: 18,
-            }}
-          >
-            <SearchCard
-              value={searchQuery}
-              onChange={(nextQuery) => {
-                setSearchQuery(nextQuery);
-                setCurrentPage(1);
-              }}
-              placeholder="Tìm bài học theo tiêu đề, tác giả hoặc nguồn..."
-              resultCount={filteredLessons.length}
-              resultLabel="bài"
-              shortcut
-              ariaLabel="Tìm kiếm bài học"
-            />
-
-            <Chips
-              mode="single"
-              size="sm"
-              items={lessonFilterItems}
-              value={lessonFilter}
-              onChange={(next) => {
-                if (next === "all" || next === "pending" || next === "completed") {
-                  setLessonFilter(next);
+          {/* Search & Status Filter Bar */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-gutter-sm p-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+            <div className="relative flex-1">
+              <span
+                className="material-symbols-outlined text-title-lg text-light-on-surface-variant dark:text-dark-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              >
+                search
+              </span>
+              <label htmlFor="lesson-search" className="sr-only">
+                Tìm kiếm bài học
+              </label>
+              <input
+                id="lesson-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
                   setCurrentPage(1);
-                }
-              }}
-              ariaLabel="Lọc bài học theo trạng thái"
-            />
+                }}
+                placeholder="Tìm bài học theo tiêu đề, tác giả hoặc nguồn..."
+                className="w-full rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant pl-10 pr-4 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-gutter-xs" role="group" aria-label="Lọc bài học theo trạng thái">
+              {(
+                [
+                  { id: "all", label: `Tất cả (${lessons.length})` },
+                  { id: "pending", label: `Chưa xong (${pendingCount})` },
+                  { id: "completed", label: `Đã hoàn thành (${completedCount})` },
+                ] as const
+              ).map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={(e) => {
+                    spawnNeonRipple(e);
+                    setLessonFilter(chip.id);
+                    setCurrentPage(1);
+                  }}
+                  className={`ripple-host px-3 py-1.5 rounded-full font-label text-label-sm tabular-nums transition-colors ${
+                    lessonFilter === chip.id
+                      ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                      : "bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {paginatedLessons.length > 0 ? (
@@ -373,31 +543,21 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
               onRequestDelete={openDeleteConfirm}
             />
           ) : (
-            <div
-              style={{
-                padding: "28px 18px",
-                textAlign: "center",
-                borderRadius: "var(--radius-md)",
-                border: "1px dashed var(--color-border-strong)",
-                background: "var(--color-surface-warm)",
-                color: "var(--color-text-muted)",
-              }}
-            >
-              <p style={{ margin: "0 0 10px", fontSize: "0.92rem" }}>
+            <div className="p-gutter-xl text-center rounded-lg border border-dashed border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex flex-col items-center gap-3">
+              <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 {lessons.length === 0
-                  ? "Chưa có bài học nào trên kệ. Hãy nạp từ RSS hoặc dán văn bản ở bên dưới!"
+                  ? "Chưa có bài học nào trên kệ. Hãy lấy bài từ kênh tin hoặc dán văn bản ở phía trên!"
                   : "Không tìm thấy bài học nào khớp với bộ lọc hiện tại."}
               </p>
               {(searchQuery.trim() !== "" || lessonFilter !== "all") && (
                 <button
                   type="button"
-                  className="btn btn-outline"
-                  style={{ padding: "6px 12px", fontSize: "0.84rem" }}
                   onClick={() => {
                     setSearchQuery("");
                     setLessonFilter("all");
                     setCurrentPage(1);
                   }}
+                  className="px-3.5 py-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
                 >
                   Đặt lại bộ lọc
                 </button>
@@ -408,385 +568,310 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
           {totalPages > 1 && (
             <nav
               aria-label="Phân trang danh sách bài học"
-              style={{
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                gap: 8,
-                marginTop: 18,
-                flexWrap: "wrap",
-              }}
+              className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60"
             >
-              <button
-                type="button"
-                className="btn btn-outline"
-                style={{ padding: "6px 12px", fontSize: "0.85rem" }}
-                disabled={safePage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              >
-                Trang trước
-              </button>
-
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                Trang {safePage} / {totalPages} · {filteredLessons.length} bài học
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
-                  key={pageNum}
                   type="button"
-                  className={`btn ${pageNum === safePage ? "btn-primary" : "btn-outline"}`}
-                  style={{ padding: "6px 12px", fontSize: "0.85rem", minWidth: 38 }}
-                  aria-current={pageNum === safePage ? "page" : undefined}
-                  onClick={() => setCurrentPage(pageNum)}
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface disabled:opacity-45"
                 >
-                  {pageNum}
+                  <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                    arrow_back
+                  </span>
+                  <span>Trước</span>
                 </button>
-              ))}
-
-              <button
-                type="button"
-                className="btn btn-outline"
-                style={{ padding: "6px 12px", fontSize: "0.85rem" }}
-                disabled={safePage >= totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              >
-                Trang sau
-              </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    aria-current={pageNum === safePage ? "page" : undefined}
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`px-3 py-1.5 rounded-md font-label text-label-sm tabular-nums ${
+                      pageNum === safePage
+                        ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                        : "bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface"
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-on-surface dark:text-dark-on-surface disabled:opacity-45"
+                >
+                  <span>Sau</span>
+                  <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                    arrow_forward
+                  </span>
+                </button>
+              </div>
             </nav>
           )}
         </section>
 
-        {/* Bottom Row: RSS Management + Manual Paste */}
-        <div className="workspace-grid">
-          {/* RSS Presets & Auto-Fetch */}
-          <section className="card" style={{ padding: 22 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
-              <h2 style={{ fontSize: "1.1rem", margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-                <Rss size={19} color="var(--color-primary)" aria-hidden="true" />
-                <span>Nguồn bài đời sống & giao tiếp</span>
-              </h2>
-
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ padding: "6px 11px", fontSize: "0.82rem" }}
-                  aria-expanded={showAddRss}
-                  aria-controls="add-rss-panel"
-                  onClick={() => setShowAddRss((v) => !v)}
+        {/* 2. Kênh tin tự động (RSS Sources) */}
+        <section className="xmas-bright-box rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+          <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-center gap-2">
+                <span
+                  className="material-symbols-outlined text-title-lg text-light-tertiary dark:text-dark-tertiary"
+                  aria-hidden="true"
                 >
-                  <Plus size={15} aria-hidden="true" />
-                  <span>Thêm nguồn</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ padding: "6px 13px", fontSize: "0.84rem" }}
-                  disabled={autoFetching || autoEnabledCount === 0}
-                  onClick={handleAutoFetchRss}
-                >
-                  <Sparkles size={15} aria-hidden="true" />
-                  <span>{autoFetching ? "Đang tìm bài mới..." : `Nạp tự động (${autoEnabledCount})`}</span>
-                </button>
+                  rss_feed
+                </span>
+                <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                  Kênh tin tự động
+                </h2>
               </div>
+              <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Tự động tách đoạn ngắn <strong>~150 từ (130–170 từ)</strong> để bạn dễ dịch mỗi ngày. Bật <strong>Tự động</strong> cho kênh yêu thích để lấy bài mới chỉ với 1 bấm.
+              </p>
             </div>
 
-            <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", margin: "0 0 14px" }}>
-              Tự động tách đoạn ngắn <strong>~150 từ (130–170 từ)</strong> để bạn dễ dịch mỗi ngày. Bật <strong>Nạp tự động</strong> cho các nguồn yêu thích để tìm bài mới chỉ với 1 bấm, hoặc xóa nguồn không phù hợp.
-            </p>
-
-            <AnimatePresence initial={false}>
-              {showAddRss && (
-                <motion.div
-                  id="add-rss-panel"
-                  key="add-rss-panel"
-                  initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0, y: -6 }}
-                  animate={reduced ? { opacity: 1 } : { opacity: 1, height: "auto", y: 0 }}
-                  exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0, y: -6 }}
-                  transition={disclosureTransition}
-                  style={{ overflow: "hidden" }}
-                >
-                  <form
-                    onSubmit={handleAddRssSource}
-                    style={{
-                      padding: 14,
-                      marginBottom: 14,
-                      borderRadius: "var(--radius-md)",
-                      border: "1px solid var(--color-primary-border)",
-                      background: "var(--color-surface-amber)",
-                    }}
-                  >
-                    <div style={{ fontWeight: 700, fontSize: "0.9rem", marginBottom: 10 }}>Thêm nguồn RSS mới</div>
-                    <div className="form-field">
-                      <label htmlFor="rss-name" className="form-label">Tên nguồn *</label>
-                      <input
-                        id="rss-name"
-                        className="form-input"
-                        required
-                        placeholder="Ví dụ: Spiderum / Podcast..."
-                        value={newRssName}
-                        onChange={(e) => setNewRssName(e.target.value)}
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label htmlFor="rss-url" className="form-label">Đường dẫn RSS (XML URL) *</label>
-                      <input
-                        id="rss-url"
-                        className="form-input"
-                        required
-                        placeholder="https://.../rss"
-                        value={newRssUrl}
-                        onChange={(e) => setNewRssUrl(e.target.value)}
-                      />
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                      <div className="form-field">
-                        <label htmlFor="rss-cat" className="form-label">Phong cách</label>
-                        <input
-                          id="rss-cat"
-                          className="form-input"
-                          value={newRssCategory}
-                          onChange={(e) => setNewRssCategory(e.target.value)}
-                        />
-                      </div>
-                      <div className="form-field">
-                        <label htmlFor="rss-desc" className="form-label">Mô tả ngắn</label>
-                        <input
-                          id="rss-desc"
-                          className="form-input"
-                          placeholder="Văn phong gần gũi..."
-                          value={newRssDesc}
-                          onChange={(e) => setNewRssDesc(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button type="submit" className="btn btn-primary" style={{ padding: "6px 14px", fontSize: "0.84rem" }}>
-                        Lưu nguồn
-                      </button>
-                      <button type="button" className="btn btn-outline" style={{ padding: "6px 12px", fontSize: "0.84rem" }} onClick={() => setShowAddRss(false)}>
-                        Đóng
-                      </button>
-                    </div>
-                  </form>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {rssPresets.length > 0 && (
-              <div style={{ marginBottom: 12 }}>
-                <Chips
-                  mode="single"
-                  size="sm"
-                  items={rssCategoryItems}
-                  value={activeRssCategory}
-                  onChange={(next) => setRssCategoryFilter(next ?? "all")}
-                  ariaLabel="Chọn nhóm nguồn RSS"
-                />
-              </div>
-            )}
-
-            <div style={{ display: "grid", gap: 10 }}>
-              {filteredRssPresets.map((preset) => (
-                <div
-                  key={preset.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "11px 13px",
-                    borderRadius: "var(--radius-md)",
-                    border: "1px solid var(--color-border)",
-                    background: "var(--color-surface-warm)",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div style={{ flex: 1, minWidth: 200 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      <span style={{ fontWeight: 700, fontSize: "0.92rem" }}>{preset.name}</span>
-                      <span
-                        className={`badge ${preset.category.includes("Giao tiếp") ? "badge-orange" : "badge-neutral"}`}
-                        style={{ fontSize: "0.72rem" }}
-                      >
-                        {preset.category}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: "0.81rem", color: "var(--color-text-muted)", marginTop: 2 }}>
-                      {preset.description}
-                    </div>
-                  </div>
-
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <label
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        fontSize: "0.8rem",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        color: preset.auto_fetch ? "var(--color-primary-hover)" : "var(--color-text-muted)",
-                      }}
-                      title="Chọn nguồn này khi bấm Nạp tự động"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={preset.auto_fetch}
-                        onChange={() => handleToggleAuto(preset)}
-                        style={{ accentColor: "var(--color-primary)" }}
-                      />
-                      <span>Tự động</span>
-                    </label>
-
-                    <button
-                      type="button"
-                      className="btn btn-amber"
-                      style={{ padding: "6px 10px", fontSize: "0.81rem", whiteSpace: "nowrap" }}
-                      disabled={loadingRssId === preset.id}
-                      onClick={() => handleFetchRss(preset)}
-                    >
-                      {loadingRssId === preset.id ? "Đang tải..." : "Tải 1 bài"}
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-danger-outline"
-                      style={{ padding: "6px 8px" }}
-                      aria-label={`Xóa nguồn ${preset.name}`}
-                      onClick={() => handleDeleteSource(preset)}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Manual Text / YouTube Transcript */}
-          <section className="card" style={{ padding: 22 }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                gap: 10,
-                marginBottom: showManualForm ? 6 : 0,
-              }}
-            >
-              <h2 style={{ fontSize: "1.1rem", margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-                <FilePlus2 size={19} color="var(--color-primary)" aria-hidden="true" />
-                <span>Dán văn bản hoặc Transcript Podcast/YouTube</span>
-              </h2>
+            <div className="flex flex-wrap items-center gap-gutter-xs shrink-0">
               <button
                 type="button"
-                className="btn btn-outline"
-                style={{ padding: "5px 10px", fontSize: "0.8rem", flexShrink: 0 }}
-                aria-expanded={showManualForm}
-                aria-controls="manual-ingest-panel"
-                onClick={() => setShowManualForm((v) => !v)}
+                disabled={autoFetching || autoEnabledCount === 0}
+                onClick={(e) => {
+                  spawnNeonRipple(e);
+                  handleAutoFetchRss();
+                }}
+                className="ripple-host inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary border border-light-primary/30 dark:border-dark-primary/40 font-label text-label-sm tabular-nums disabled:opacity-50"
               >
-                <span>{showManualForm ? "Thu gọn" : "Nhập bài thủ công"}</span>
-                <motion.span
-                  aria-hidden="true"
-                  animate={reduced ? undefined : { rotate: showManualForm ? 180 : 0 }}
-                  transition={{ duration: 0.2 }}
-                  style={{ display: "inline-flex" }}
-                >
-                  <ChevronDown size={15} />
-                </motion.span>
+                <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                  download
+                </span>
+                <span>
+                  {autoFetching ? "Đang tìm bài mới..." : `Lấy tự động (${autoEnabledCount})`}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-expanded={showAddRss}
+                aria-controls="add-rss-form"
+                onClick={() => setShowAddRss((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-sm"
+              >
+                <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                  add
+                </span>
+                <span>Thêm kênh</span>
               </button>
             </div>
+          </header>
 
-            <AnimatePresence initial={false}>
-              {showManualForm && (
-                <motion.div
-                  id="manual-ingest-panel"
-                  key="manual-ingest-panel"
-                  initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0, y: -6 }}
-                  animate={reduced ? { opacity: 1 } : { opacity: 1, height: "auto", y: 0 }}
-                  exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0, y: -6 }}
-                  transition={disclosureTransition}
-                  style={{ overflow: "hidden" }}
+          {/* Collapsible Add Feed Form */}
+          <AnimatePresence initial={false}>
+            {showAddRss && (
+              <motion.form
+                id="add-rss-form"
+                key="add-rss-form"
+                onSubmit={handleAddRssSource}
+                initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0, y: -6 }}
+                animate={reduced ? { opacity: 1 } : { opacity: 1, height: "auto", y: 0 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0, y: -6 }}
+                transition={disclosureTransition}
+                style={{ overflow: "hidden" }}
+                className="p-gutter-md rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-primary/35 dark:border-dark-primary/40 grid grid-cols-1 md:grid-cols-2 gap-gutter-sm"
+              >
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="rss-name"
+                    className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    Tên kênh tin *
+                  </label>
+                  <input
+                    id="rss-name"
+                    type="text"
+                    required
+                    placeholder="Ví dụ: Tạp chí Đời Sống..."
+                    value={newRssName}
+                    onChange={(e) => setNewRssName(e.target.value)}
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="rss-url"
+                    className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    Đường dẫn kênh tin *
+                  </label>
+                  <input
+                    id="rss-url"
+                    type="url"
+                    required
+                    placeholder="https://.../rss"
+                    value={newRssUrl}
+                    onChange={(e) => setNewRssUrl(e.target.value)}
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="rss-cat"
+                    className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    Phong cách / Danh mục
+                  </label>
+                  <input
+                    id="rss-cat"
+                    type="text"
+                    value={newRssCategory}
+                    onChange={(e) => setNewRssCategory(e.target.value)}
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="rss-desc"
+                    className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    Mô tả ngắn
+                  </label>
+                  <input
+                    id="rss-desc"
+                    type="text"
+                    placeholder="Văn phong gần gũi, dễ luyện dịch..."
+                    value={newRssDesc}
+                    onChange={(e) => setNewRssDesc(e.target.value)}
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+                  />
+                </div>
+                <div className="md:col-span-2 flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddRss(false)}
+                    className="px-3 py-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-neon-primary px-3.5 py-1.5 rounded-md bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-sm"
+                  >
+                    Lưu kênh
+                  </button>
+                </div>
+              </motion.form>
+            )}
+          </AnimatePresence>
+
+          {/* Category / Style Filter */}
+          {rssPresets.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {rssCategoryItems.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setRssCategoryFilter(cat.id)}
+                  className={`px-3 py-1 rounded-full font-label text-label-sm tabular-nums transition-colors ${
+                    activeRssCategory === cat.id
+                      ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                      : "bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  }`}
                 >
-                  <p style={{ fontSize: "0.86rem", color: "var(--color-text-muted)", margin: "0 0 14px" }}>
-                    Nếu bài viết dài hơn 200 từ, hệ thống tự tách theo ranh giới câu thành các đoạn ngắn <strong>~150 từ (130–170 từ)</strong> để bạn luyện dịch nhẹ nhàng.
+                  {cat.label} ({cat.badge})
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* RSS Sources Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+            {filteredRssPresets.map((preset) => (
+              <div
+                key={preset.id}
+                className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3.5 flex items-center justify-between gap-3 flex-wrap"
+              >
+                <div className="min-w-[180px] flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                      {preset.name}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary font-label text-label-sm">
+                      {preset.category}
+                    </span>
+                  </div>
+                  <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                    {preset.description}
                   </p>
+                </div>
 
-                  <form onSubmit={handleIngestText}>
-                    <div className="form-field">
-                      <label htmlFor="manual-title" className="form-label">Tiêu đề bài học *</label>
-                      <input
-                        id="manual-title"
-                        className="form-input"
-                        required
-                        placeholder="Ví dụ: Cuộc trò chuyện về thói quen buổi sáng..."
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
-                      />
-                    </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <label
+                    className={`inline-flex items-center gap-1.5 font-label text-label-sm cursor-pointer ${
+                      preset.auto_fetch
+                        ? "text-light-primary dark:text-dark-primary"
+                        : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    }`}
+                    title="Chọn kênh này khi bấm Lấy tự động"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={preset.auto_fetch}
+                      onChange={() => handleToggleAuto(preset)}
+                      className="rounded border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary focus:ring-light-primary dark:focus:ring-dark-primary"
+                    />
+                    <span>Tự động</span>
+                  </label>
 
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                      <div className="form-field">
-                        <label htmlFor="manual-author" className="form-label">Tác giả</label>
-                        <input
-                          id="manual-author"
-                          className="form-input"
-                          value={author}
-                          onChange={(e) => setAuthor(e.target.value)}
-                        />
-                      </div>
-                      <div className="form-field">
-                        <label htmlFor="manual-url" className="form-label">URL nguồn (tùy chọn)</label>
-                        <input
-                          id="manual-url"
-                          className="form-input"
-                          placeholder="https://..."
-                          value={sourceUrl}
-                          onChange={(e) => setSourceUrl(e.target.value)}
-                        />
-                      </div>
-                    </div>
+                  <button
+                    type="button"
+                    disabled={loadingRssId === preset.id}
+                    onClick={() => handleFetchRss(preset)}
+                    className="px-3 py-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-sm hover:border-light-primary dark:hover:border-dark-primary disabled:opacity-50"
+                  >
+                    {loadingRssId === preset.id ? "Đang tải..." : "Tải 1 bài"}
+                  </button>
 
-                    <div className="form-field">
-                      <label htmlFor="manual-text" className="form-label">Nội dung tiếng Việt *</label>
-                      <textarea
-                        id="manual-text"
-                        className="translation-textarea"
-                        style={{ minHeight: 160 }}
-                        required
-                        placeholder="Dán đoạn văn bản tiếng Việt hoặc bản gỡ băng podcast vào đây..."
-                        value={rawText}
-                        onChange={(e) => setRawText(e.target.value)}
-                      />
-                    </div>
+                  <button
+                    type="button"
+                    aria-label={`Xóa kênh ${preset.name}`}
+                    onClick={() => handleDeleteSource(preset)}
+                    className="w-8 h-8 rounded-md flex items-center justify-center text-light-error dark:text-dark-error hover:bg-light-error-container dark:hover:bg-dark-error-container transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      delete
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
 
-                    <button type="submit" className="btn btn-primary" disabled={submittingText}>
-                      {submittingText ? "Đang tách từ & sinh gợi ý..." : "Tạo bài luyện dịch (~150 từ)"}
-                    </button>
-                  </form>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </section>
-        </div>
-
-        {/* Native <dialog> Confirmation (Modern Web Guidance) */}
+        {/* Native <dialog> Confirmation */}
         <dialog ref={deleteDialogRef} aria-labelledby="delete-lesson-title">
-          <h2 id="delete-lesson-title" style={{ margin: "0 0 8px", fontSize: "1.15rem" }}>
+          <h2 id="delete-lesson-title" className="font-headline text-title-lg mb-2">
             Xóa bài học này?
           </h2>
-          <p style={{ margin: "0 0 18px", color: "var(--color-text-muted)", fontSize: "0.94rem" }}>
-            Bài viết <strong>{pendingDeleteLesson?.title}</strong> cùng các bản nháp và thẻ lỗi liên quan sẽ bị xóa khỏi cơ sở dữ liệu cục bộ.
+          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mb-4">
+            Bài viết <strong>{pendingDeleteLesson?.title}</strong> cùng các bản nháp và thẻ ghi nhớ liên quan sẽ bị xóa khỏi máy của bạn.
           </p>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+          <div className="flex justify-end gap-2">
             <button
               type="button"
-              className="btn btn-outline"
               autoFocus
               onClick={() => deleteDialogRef.current?.close()}
+              className="px-4 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm"
             >
               Hủy
             </button>
-            <button type="button" className="btn btn-danger-outline" onClick={confirmDelete}>
+            <button
+              type="button"
+              onClick={confirmDelete}
+              className="px-4 py-2 rounded-md bg-light-error dark:bg-dark-error text-light-on-error dark:text-dark-on-error font-label text-label-sm"
+            >
               Xóa bài học
             </button>
           </div>
