@@ -5,7 +5,7 @@ export type Theme = "light" | "dark";
 export const THEME_STORAGE_KEY = "dt_theme";
 
 function getInitialTheme(): Theme {
-  if (typeof window === "undefined") return "light";
+  if (typeof window === "undefined") return "dark";
   try {
     const stored = localStorage.getItem(THEME_STORAGE_KEY);
     if (stored === "light" || stored === "dark") {
@@ -14,19 +14,13 @@ function getInitialTheme(): Theme {
   } catch {
     // Ignore storage access errors
   }
-  try {
-    if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
-      return "dark";
-    }
-  } catch {
-    // Ignore matchMedia errors
-  }
-  return "light";
+  return "dark";
 }
 
 function applyThemeToDocument(theme: Theme): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.theme = theme;
+  document.documentElement.classList.toggle("dark", theme === "dark");
 }
 
 export interface UseThemeResult {
@@ -37,8 +31,8 @@ export interface UseThemeResult {
 }
 
 /**
- * Manages DailyTranslate's light/dark theme with localStorage persistence ("dt_theme")
- * and system color-scheme fallback, syncing document.documentElement.dataset.theme.
+ * Manages DailyTranslate's NoelLingo Winter Midnight (dark default) / Cool Snow-White (light)
+ * theme with localStorage persistence ("dt_theme"), syncing both data-theme and .dark class.
  */
 export function useTheme(): UseThemeResult {
   const [theme, setThemeState] = useState<Theme>(() => {

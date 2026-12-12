@@ -1,37 +1,60 @@
 import { useEffect, useState } from "react";
-import { Bot, CheckCircle2, Copy, Cpu, Database, Eye, EyeOff, KeyRound, PlugZap, Save, Sparkles } from "lucide-react";
 import { api } from "../api/client";
-import { SettingsCat } from "../components/CartoonCats";
-import { SelectionList, TaskCard, type SelectionListOption } from "../components/pin-ui";
 import type { AppSettings } from "../types";
+import { handleGlowPointerMove, spawnNeonRipple } from "../utils/interactiveEffects";
 
 interface SettingsPageProps {
   onAnkiStatusChange: (connected: boolean) => void;
 }
 
-const PROVIDER_OPTIONS: SelectionListOption[] = [
+const PROVIDER_CARDS = [
   {
     id: "gemini",
     title: "Google Gemini",
-    description: "Khuyên dùng — Có Free tier (Flash-Lite cho Bước 1, Flash cho Bước 2)",
-    badge: "Free tier",
-    icon: <Sparkles size={18} aria-hidden="true" />,
+    badge: "Miễn phí",
+    description: "Tốc độ nhanh, hiểu tiếng Việt tốt và chỉ lỗi rõ ràng.",
   },
   {
     id: "anthropic",
     title: "Anthropic Claude",
-    description: "Haiku / Sonnet — Văn phong tự nhiên và phân tích lỗi MQM tinh tế",
-    badge: "Haiku / Sonnet",
-    icon: <Bot size={18} aria-hidden="true" />,
+    badge: "Văn phong",
+    description: "Diễn đạt tự nhiên, phân tích sắc thái câu chữ tinh tế.",
   },
   {
     id: "openai",
-    title: "OpenAI",
-    description: "GPT (gpt-4.1-mini & gpt-4.1) — Cân bằng tốc độ và độ chính xác",
-    badge: "GPT",
-    icon: <Cpu size={18} aria-hidden="true" />,
+    title: "ChatGPT (OpenAI)",
+    badge: "Ổn định",
+    description: "Chấm lỗi nhất quán, tạo thẻ từ vựng chính xác.",
   },
-];
+] as const;
+
+const SUPABASE_SQL = `create table if not exists dt_decks (
+  id text primary key,
+  title text not null,
+  description text not null default '',
+  card_count integer not null default 0,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists dt_cards (
+  id text primary key,
+  deck_id text not null references dt_decks(id) on delete cascade,
+  word_en text not null,
+  meaning_vi text not null,
+  example_en text not null default '',
+  grammar_note text not null default '',
+  lesson_title text not null default '',
+  created_at timestamptz not null default now()
+);
+
+alter table dt_decks enable row level security;
+alter table dt_cards enable row level security;
+grant all on table public.dt_decks to anon, authenticated;
+grant all on table public.dt_cards to anon, authenticated;
+drop policy if exists "Allow anon all dt_decks" on dt_decks;
+drop policy if exists "Allow anon all dt_cards" on dt_cards;
+create policy "Allow anon all dt_decks" on dt_decks for all to anon using (true) with check (true);
+create policy "Allow anon all dt_cards" on dt_cards for all to anon using (true) with check (true);`;
 
 export function SettingsPage({ onAnkiStatusChange }: SettingsPageProps) {
   const [settings, setSettings] = useState<AppSettings>({
@@ -88,48 +111,26 @@ export function SettingsPage({ onAnkiStatusChange }: SettingsPageProps) {
     setSavedMsg(null);
     const updated = await api.saveSettings(settings);
     setSettings(updated);
-    setSavedMsg("Đã lưu cấu hình cục bộ thành công!");
+    setSavedMsg("Đã lưu cài đặt thành công trên máy của bạn!");
   };
 
   const handleTestAnki = async () => {
     setAnkiTestMsg(null);
+    const updated = await api.saveSettings(settings);
+    setSettings(updated);
     const res = await api.ankiStatus();
     setAnkiConnected(res.connected);
     onAnkiStatusChange(res.connected);
     if (res.connected) {
-      setAnkiTestMsg(`Kết nối AnkiConnect thành công (Phiên bản API v${res.version})!`);
+      setAnkiTestMsg(
+        `Kết nối thành công (Phiên bản v${res.version}) · Sẵn sàng gửi thẻ vào bộ "${settings.anki_deck}".`
+      );
     } else {
-      setAnkiTestMsg(`Chưa kết nối được AnkiConnect (${res.error || "Hãy mở Anki Desktop và cài add-on 2055492159"}).`);
+      setAnkiTestMsg(
+        `Chưa kết nối được ứng dụng Anki (${res.error || "Hãy mở Anki trên máy tính và cài tiện ích 2055492159"}).`
+      );
     }
   };
-
-  const SUPABASE_SQL = `create table if not exists dt_decks (
-  id text primary key,
-  title text not null,
-  description text not null default '',
-  card_count integer not null default 0,
-  updated_at timestamptz not null default now()
-);
-
-create table if not exists dt_cards (
-  id text primary key,
-  deck_id text not null references dt_decks(id) on delete cascade,
-  word_en text not null,
-  meaning_vi text not null,
-  example_en text not null default '',
-  grammar_note text not null default '',
-  lesson_title text not null default '',
-  created_at timestamptz not null default now()
-);
-
-alter table dt_decks enable row level security;
-alter table dt_cards enable row level security;
-grant all on table public.dt_decks to anon, authenticated;
-grant all on table public.dt_cards to anon, authenticated;
-drop policy if exists "Allow anon all dt_decks" on dt_decks;
-drop policy if exists "Allow anon all dt_cards" on dt_cards;
-create policy "Allow anon all dt_decks" on dt_decks for all to anon using (true) with check (true);
-create policy "Allow anon all dt_cards" on dt_cards for all to anon using (true) with check (true);`;
 
   const handleTestSupabase = async () => {
     setSupabaseTestMsg(null);
@@ -138,318 +139,497 @@ create policy "Allow anon all dt_cards" on dt_cards for all to anon using (true)
     const res = await api.supabaseStatus();
     setSupabaseConnected(res.connected);
     if (res.connected) {
-      setSupabaseTestMsg("Kết nối Supabase & bảng dt_decks / dt_cards thành công!");
+      setSupabaseTestMsg("Kết nối kho lưu trữ trực tuyến hợp lệ · Sẵn sàng đồng bộ thẻ nhớ lên điện thoại.");
     } else {
-      setSupabaseTestMsg(res.error || "Chưa kết nối được Supabase.");
+      setSupabaseTestMsg(res.error || "Chưa kết nối được kho lưu trữ trực tuyến.");
     }
   };
 
-  const providerBadge =
-    settings.provider === "gemini" ? "Gemini" : settings.provider === "anthropic" ? "Claude" : "OpenAI";
-
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto" }}>
-      <form onSubmit={handleSave} style={{ display: "grid", gap: 18 }}>
-        {/* Header Banner */}
-        <section
-          className="card"
-          style={{
-            padding: 20,
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            background: "var(--color-mascot-bg)",
-            borderColor: "var(--color-primary-border)",
-          }}
-        >
-          <SettingsCat />
-          <div>
-            <h1 style={{ fontSize: "1.25rem", margin: "0 0 4px" }}>Cấu hình AI & AnkiConnect</h1>
-            <p style={{ fontSize: "0.88rem", color: "var(--color-text-muted)", margin: 0 }}>
-              Hỗ trợ định tuyến lai (model nhẹ cho Bước 1 sinh gợi ý, model mạnh cho Bước 2 chấm lỗi MQM). Nếu để trống API Key, hệ thống chạy ở chế độ Offline mẫu.
+    <div className="flex flex-col gap-gutter-lg">
+      {/* Page Header */}
+      <section
+        onPointerMove={handleGlowPointerMove}
+        className="neon-hero-panel glow-surface rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md"
+      >
+        <div className="relative z-10 flex items-center gap-gutter-md">
+          <div className="animate-ornament w-12 h-12 sm:w-14 sm:h-14 rounded-lg bg-light-primary/15 dark:bg-dark-primary/15 border border-light-primary/30 dark:border-dark-primary/40 flex items-center justify-center text-light-primary dark:text-dark-primary shadow-md shrink-0">
+            <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
+              tune
+            </span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <h1 className="font-display text-headline-lg-mobile sm:text-headline-lg text-light-on-surface dark:text-dark-on-surface text-balance">
+              Cài đặt Trợ lý dịch &amp; Thẻ nhớ
+            </h1>
+            <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+              Chọn trợ lý gợi ý và chấm điểm bản dịch, kết nối ứng dụng thẻ nhớ trên máy tính và đồng bộ về điện thoại.
             </p>
           </div>
-        </section>
+        </div>
+        <div className="relative z-10 flex items-center gap-2 shrink-0">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-primary dark:text-dark-primary">
+            <span className="pulse-dot w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary" />
+            <span>Cài đặt sẵn sàng</span>
+          </span>
+        </div>
+      </section>
 
-        {/* LLM Provider & Models */}
-        <TaskCard
-          title="Nhà cung cấp LLM & Mô hình"
-          subtitle="Chọn nền tảng AI và tuỳ chỉnh model cho từng bước D2R"
-          icon={<Sparkles size={18} color="var(--color-primary)" aria-hidden="true" />}
-          badge={providerBadge}
-          badgeTone="orange"
+      {/* Settings Form */}
+      <form onSubmit={handleSave} className="flex flex-col gap-gutter-lg">
+        {/* 1. Chọn Trợ lý dịch & Chấm bài */}
+        <section
+          onPointerMove={handleGlowPointerMove}
+          style={{ animationDelay: "30ms" }}
+          className="stagger-item glow-surface neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md"
         >
-          <div className="form-field">
-            <span className="form-label">Nhà cung cấp LLM</span>
-            <SelectionList
-              options={PROVIDER_OPTIONS}
-              value={settings.provider}
-              onChange={handleProviderChange}
-              ariaLabel="Nhà cung cấp LLM"
-            />
+          <header className="relative z-10 flex flex-wrap items-center justify-between gap-2 pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+            <div className="flex items-center gap-2">
+              <span
+                className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary"
+                style={{ fontVariationSettings: "'FILL' 1" }}
+                aria-hidden="true"
+              >
+                psychology
+              </span>
+              <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                1. Chọn Trợ lý dịch &amp; Chấm bài
+              </h2>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-sm text-light-tertiary dark:text-dark-tertiary">
+              Bước 1 gợi ý nhanh · Bước 2 sửa kỹ
+            </span>
+          </header>
+
+          {/* Provider Selection (3 Cards) */}
+          <div className="relative z-10 flex flex-col gap-2">
+            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Dịch vụ trợ lý thông minh
+            </span>
+            <div
+              className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch"
+              role="radiogroup"
+              aria-label="Chọn dịch vụ trợ lý"
+            >
+              {PROVIDER_CARDS.map((p) => {
+                const isSelected = settings.provider === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={(e) => {
+                      spawnNeonRipple(e);
+                      handleProviderChange(p.id);
+                    }}
+                    className={`ripple-host h-full text-left rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col justify-between gap-1.5 transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95 ${
+                      isSelected ? "provider-card-active" : ""
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                        {p.title}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-label text-label-sm ${
+                          isSelected
+                            ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                            : "bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                        }`}
+                      >
+                        {p.badge}
+                      </span>
+                    </div>
+                    <span className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+                      {p.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
-            <div className="form-field">
-              <label htmlFor="step1-model" className="form-label">Model Bước 1 (Sinh giàn giáo)</label>
+          {/* Model Inputs */}
+          <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="step1-model"
+                className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+              >
+                Chế độ Bước 1 (gợi ý từ vựng &amp; ngữ pháp)
+              </label>
               <input
                 id="step1-model"
-                className="form-input"
+                type="text"
                 value={settings.step1_model}
                 onChange={(e) => setSettings({ ...settings, step1_model: e.target.value })}
+                className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
               />
             </div>
-            <div className="form-field">
-              <label htmlFor="step2-model" className="form-label">Model Bước 2 (Chấm lỗi MQM)</label>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="step2-model"
+                className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+              >
+                Chế độ Bước 2 (chấm điểm &amp; sửa bài chi tiết)
+              </label>
               <input
                 id="step2-model"
-                className="form-input"
+                type="text"
                 value={settings.step2_model}
                 onChange={(e) => setSettings({ ...settings, step2_model: e.target.value })}
+                className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
               />
             </div>
           </div>
 
-          <div className="form-field" style={{ marginBottom: 0 }}>
-            <label htmlFor="api-key" className="form-label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <KeyRound size={14} color="var(--color-primary)" aria-hidden="true" />
-              <span>API Key (Lưu cục bộ trong SQLite)</span>
-            </label>
-            <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+          {/* Secret Key with Reveal + Sample Mode Notice */}
+          <div className="relative z-10 xmas-bright-box rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="api-key"
+                className="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
+              >
+                Mã kết nối riêng (lưu an toàn trên máy của bạn)
+              </label>
+              <span className="font-label text-label-sm text-light-tertiary dark:text-dark-tertiary">
+                Để trống nếu muốn dùng thử ngay với bài mẫu có sẵn
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
               <input
                 id="api-key"
                 type={showApiKey ? "text" : "password"}
-                className="form-input"
-                style={{ width: "100%", paddingRight: 44 }}
-                placeholder="Để trống nếu muốn dùng thử chế độ Offline"
+                placeholder="Dán mã kết nối của bạn hoặc để trống để dùng thử..."
                 value={settings.api_key}
                 onChange={(e) => setSettings({ ...settings, api_key: e.target.value })}
+                className="flex-1 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
               />
               <button
                 type="button"
-                onClick={() => setShowApiKey((prev) => !prev)}
-                aria-label={showApiKey ? "Ẩn API Key" : "Hiện API Key"}
-                style={{
-                  position: "absolute",
-                  right: 8,
-                  display: "grid",
-                  placeItems: "center",
-                  width: 30,
-                  height: 30,
-                  borderRadius: "var(--radius-sm)",
-                  border: "1px solid var(--color-border)",
-                  background: "var(--color-surface-warm)",
-                  color: "var(--color-text-muted)",
+                aria-label={showApiKey ? "Ẩn mã kết nối" : "Hiện mã kết nối"}
+                onClick={(e) => {
+                  spawnNeonRipple(e);
+                  setShowApiKey((prev) => !prev);
                 }}
+                className="ripple-host inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95 shrink-0"
               >
-                {showApiKey ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                  {showApiKey ? "visibility_off" : "visibility"}
+                </span>
               </button>
             </div>
           </div>
-        </TaskCard>
+        </section>
 
-        {/* AnkiConnect Section */}
-        <TaskCard
-          title="Kết nối AnkiConnect (FSRS)"
-          subtitle="Đồng bộ thẻ từ vựng sang Anki Desktop qua add-on 2055492159"
-          icon={<PlugZap size={18} color="var(--color-amber)" aria-hidden="true" />}
-          badge={ankiConnected === true ? "Đã kết nối" : ankiConnected === false ? "Chưa kết nối" : "Local"}
-          badgeTone={ankiConnected === true ? "green" : ankiConnected === false ? "amber" : "gray"}
-        >
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
-            <div className="form-field" style={{ marginBottom: 0 }}>
-              <label htmlFor="anki-url" className="form-label">AnkiConnect URL</label>
-              <input
-                id="anki-url"
-                className="form-input"
-                value={settings.anki_url}
-                onChange={(e) => setSettings({ ...settings, anki_url: e.target.value })}
-              />
-            </div>
-            <div className="form-field" style={{ marginBottom: 0 }}>
-              <label htmlFor="anki-deck" className="form-label">Tên bộ thẻ Anki (FSRS Deck)</label>
-              <input
-                id="anki-deck"
-                className="form-input"
-                value={settings.anki_deck}
-                onChange={(e) => setSettings({ ...settings, anki_deck: e.target.value })}
-              />
-            </div>
-          </div>
-
-          {ankiTestMsg && (
-            <div
-              style={{
-                marginTop: 14,
-                padding: "10px 12px",
-                borderRadius: "var(--radius-sm)",
-                border: `1px solid ${ankiConnected ? "var(--color-success-border)" : "var(--color-yellow-border)"}`,
-                background: ankiConnected ? "var(--color-success-soft)" : "var(--color-yellow-soft)",
-                color: ankiConnected ? "var(--color-success)" : "var(--color-amber)",
-                fontSize: "0.88rem",
-                fontWeight: 500,
-              }}
-            >
-              {ankiTestMsg}
-            </div>
-          )}
-        </TaskCard>
-
-        {/* Supabase Mobile Sync Configuration */}
-        <TaskCard
-          title="Đồng bộ Mobile Flashcard (Supabase)"
-          subtitle="Đẩy bộ thẻ đã gom theo chủ đề lên Supabase để app điện thoại tự động lấy về"
-          badge={supabaseConnected === true ? "Đã kết nối" : supabaseConnected === false ? "Chưa kết nối" : "Cloud Sync"}
-          badgeTone={supabaseConnected === true ? "green" : supabaseConnected === false ? "amber" : "gray"}
-          icon={<Database size={18} color="var(--color-primary)" aria-hidden="true" />}
-        >
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
-            <div className="form-field" style={{ marginBottom: 0 }}>
-              <label htmlFor="supabase-url" className="form-label">Supabase Project URL</label>
-              <input
-                id="supabase-url"
-                className="form-input"
-                placeholder="https://your-project.supabase.co"
-                value={settings.supabase_url ?? ""}
-                onChange={(e) => setSettings({ ...settings, supabase_url: e.target.value })}
-              />
-            </div>
-
-            <div className="form-field" style={{ marginBottom: 0 }}>
-              <label htmlFor="supabase-key" className="form-label">Supabase Anon / Publishable Key</label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input
-                  id="supabase-key"
-                  type={showSupabaseKey ? "text" : "password"}
-                  className="form-input"
-                  placeholder="sb_publishable_... hoặc eyJ..."
-                  value={settings.supabase_key ?? ""}
-                  onChange={(e) => setSettings({ ...settings, supabase_key: e.target.value })}
-                />
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ padding: "0 12px" }}
-                  aria-label={showSupabaseKey ? "Ẩn Supabase Key" : "Hiện Supabase Key"}
-                  onClick={() => setShowSupabaseKey((v) => !v)}
+        {/* Two-Column Integration Grid: Anki (Left) + Mobile Sync (Right) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+          {/* 2. Kết nối ứng dụng thẻ nhớ Anki */}
+          <section
+            onPointerMove={handleGlowPointerMove}
+            style={{ animationDelay: "80ms" }}
+            className="lg:col-span-5 stagger-item glow-surface neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md"
+          >
+            <div className="relative z-10 flex flex-col gap-gutter-md">
+              <header className="flex flex-wrap items-center justify-between gap-2 pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary"
+                    style={{ fontVariationSettings: "'FILL' 1" }}
+                    aria-hidden="true"
+                  >
+                    style
+                  </span>
+                  <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                    2. Ứng dụng thẻ nhớ Anki
+                  </h2>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm ${
+                    ankiConnected === true
+                      ? "text-light-primary dark:text-dark-primary"
+                      : ankiConnected === false
+                        ? "text-light-tertiary dark:text-dark-tertiary"
+                        : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  }`}
                 >
-                  {showSupabaseKey ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
-            <button type="button" className="btn btn-outline" onClick={handleTestSupabase}>
-              <Database size={15} aria-hidden="true" />
-              <span>Lưu & Kiểm tra Supabase</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => setShowSupabaseSql((v) => !v)}
-            >
-              <span>{showSupabaseSql ? "Ẩn SQL tạo bảng" : "Xem SQL tạo bảng Supabase"}</span>
-            </button>
-          </div>
-
-          {supabaseTestMsg && (
-            <div
-              style={{
-                marginTop: 12,
-                padding: "10px 12px",
-                borderRadius: "var(--radius-sm)",
-                border: `1px solid ${supabaseConnected ? "var(--color-success-border)" : "var(--color-yellow-border)"}`,
-                background: supabaseConnected ? "var(--color-success-soft)" : "var(--color-yellow-soft)",
-                color: supabaseConnected ? "var(--color-success)" : "var(--color-amber)",
-                fontSize: "0.88rem",
-                fontWeight: 500,
-              }}
-            >
-              {supabaseTestMsg}
-            </div>
-          )}
-
-          {showSupabaseSql && (
-            <div style={{ marginTop: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <span style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", fontWeight: 600 }}>
-                  Dán đoạn SQL này vào Supabase → SQL Editor → Run:
+                  {ankiConnected === true && (
+                    <span className="pulse-dot w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary" />
+                  )}
+                  <span>
+                    {ankiConnected === true
+                      ? "Đã kết nối"
+                      : ankiConnected === false
+                        ? "Chưa kết nối"
+                        : "Máy tính"}
+                  </span>
                 </span>
+              </header>
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="anki-url"
+                  className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                >
+                  Địa chỉ kết nối trên máy tính
+                </label>
+                <input
+                  id="anki-url"
+                  type="url"
+                  value={settings.anki_url}
+                  onChange={(e) => setSettings({ ...settings, anki_url: e.target.value })}
+                  className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="anki-deck"
+                  className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                >
+                  Tên bộ thẻ ôn tập
+                </label>
+                <input
+                  id="anki-deck"
+                  type="text"
+                  value={settings.anki_deck}
+                  onChange={(e) => setSettings({ ...settings, anki_deck: e.target.value })}
+                  className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+                />
+              </div>
+            </div>
+
+            <div className="relative z-10 flex flex-col gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+              <button
+                type="button"
+                onClick={(e) => {
+                  spawnNeonRipple(e);
+                  handleTestAnki();
+                }}
+                className="ripple-host inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-lg transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95"
+              >
+                <span
+                  className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary"
+                  aria-hidden="true"
+                >
+                  cable
+                </span>
+                <span>Kiểm tra kết nối Anki</span>
+              </button>
+              {ankiTestMsg && (
+                <p
+                  className={`font-body text-body-md text-pretty ${
+                    ankiConnected
+                      ? "text-light-primary dark:text-dark-primary"
+                      : "text-light-tertiary dark:text-dark-tertiary"
+                  }`}
+                >
+                  {ankiTestMsg}
+                </p>
+              )}
+            </div>
+          </section>
+
+          {/* 3. Đồng bộ thẻ nhớ lên điện thoại */}
+          <section
+            onPointerMove={handleGlowPointerMove}
+            style={{ animationDelay: "130ms" }}
+            className="lg:col-span-7 stagger-item glow-surface neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md"
+          >
+            <div className="relative z-10 flex flex-col gap-gutter-md">
+              <header className="flex flex-wrap items-center justify-between gap-2 pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="material-symbols-outlined text-title-lg text-light-tertiary dark:text-dark-tertiary"
+                    style={{ fontVariationSettings: "'FILL' 1" }}
+                    aria-hidden="true"
+                  >
+                    cloud_sync
+                  </span>
+                  <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                    3. Đồng bộ thẻ nhớ lên điện thoại
+                  </h2>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm ${
+                    supabaseConnected === true
+                      ? "text-light-primary dark:text-dark-primary"
+                      : supabaseConnected === false
+                        ? "text-light-tertiary dark:text-dark-tertiary"
+                        : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  }`}
+                >
+                  {supabaseConnected === true && (
+                    <span className="pulse-dot w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary" />
+                  )}
+                  <span>
+                    {supabaseConnected === true
+                      ? "Đã kết nối"
+                      : supabaseConnected === false
+                        ? "Chưa kết nối"
+                        : "Trực tuyến"}
+                  </span>
+                </span>
+              </header>
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="supabase-url"
+                  className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                >
+                  Đường dẫn kho lưu trữ trực tuyến
+                </label>
+                <input
+                  id="supabase-url"
+                  type="url"
+                  placeholder="https://your-project.supabase.co"
+                  value={settings.supabase_url ?? ""}
+                  onChange={(e) => setSettings({ ...settings, supabase_url: e.target.value })}
+                  className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="supabase-key"
+                  className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                >
+                  Mã truy cập kho lưu trữ
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="supabase-key"
+                    type={showSupabaseKey ? "text" : "password"}
+                    placeholder="sb_publishable_... hoặc eyJ..."
+                    value={settings.supabase_key ?? ""}
+                    onChange={(e) => setSettings({ ...settings, supabase_key: e.target.value })}
+                    className="flex-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showSupabaseKey ? "Ẩn mã truy cập" : "Hiện mã truy cập"}
+                    onClick={(e) => {
+                      spawnNeonRipple(e);
+                      setShowSupabaseKey((v) => !v);
+                    }}
+                    className="ripple-host inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95 shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                      {showSupabaseKey ? "visibility_off" : "visibility"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Collapsible Setup Guide Panel */}
+              {showSupabaseSql && (
+                <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-label text-label-sm text-light-primary dark:text-dark-primary">
+                      Đoạn lệnh tạo bảng lưu thẻ trên kho trực tuyến
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        spawnNeonRipple(e);
+                        navigator.clipboard.writeText(SUPABASE_SQL);
+                        setCopiedSql(true);
+                        window.setTimeout(() => setCopiedSql(false), 2000);
+                      }}
+                      className="ripple-host inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-sm transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95"
+                    >
+                      <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                        content_copy
+                      </span>
+                      <span>{copiedSql ? "Đã chép!" : "Sao chép"}</span>
+                    </button>
+                  </div>
+                  <pre className="overflow-x-auto font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface leading-relaxed">
+                    {SUPABASE_SQL}
+                  </pre>
+                </div>
+              )}
+            </div>
+
+            <div className="relative z-10 flex flex-col gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+              <div className="flex flex-wrap items-center gap-gutter-sm">
                 <button
                   type="button"
-                  className="btn btn-outline"
-                  style={{ padding: "4px 10px", fontSize: "0.78rem" }}
-                  onClick={() => {
-                    navigator.clipboard.writeText(SUPABASE_SQL);
-                    setCopiedSql(true);
-                    setTimeout(() => setCopiedSql(false), 2000);
+                  onClick={(e) => {
+                    spawnNeonRipple(e);
+                    handleTestSupabase();
                   }}
+                  className="ripple-host neon-amber-btn inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-md font-label text-label-lg"
                 >
-                  <Copy size={13} aria-hidden="true" />
-                  <span>{copiedSql ? "Đã chép!" : "Sao chép SQL"}</span>
+                  <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                    verified_user
+                  </span>
+                  <span>Lưu &amp; Kiểm tra đồng bộ</span>
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={showSupabaseSql}
+                  onClick={(e) => {
+                    spawnNeonRipple(e);
+                    setShowSupabaseSql((v) => !v);
+                  }}
+                  className="ripple-host inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-lg transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95"
+                >
+                  <span
+                    className="material-symbols-outlined text-title-lg text-light-tertiary dark:text-dark-tertiary"
+                    aria-hidden="true"
+                  >
+                    code
+                  </span>
+                  <span>
+                    {showSupabaseSql ? "Ẩn hướng dẫn tạo bảng" : "Xem hướng dẫn tạo bảng"}
+                  </span>
                 </button>
               </div>
-              <pre
-                style={{
-                  margin: 0,
-                  padding: 12,
-                  borderRadius: "var(--radius-sm)",
-                  background: "#18181b",
-                  color: "#f4f4f5",
-                  fontSize: "0.76rem",
-                  overflowX: "auto",
-                  lineHeight: 1.5,
-                }}
-              >
-                {SUPABASE_SQL}
-              </pre>
+              {supabaseTestMsg && (
+                <p
+                  className={`font-body text-body-md text-pretty ${
+                    supabaseConnected
+                      ? "text-light-primary dark:text-dark-primary"
+                      : "text-light-tertiary dark:text-dark-tertiary"
+                  }`}
+                >
+                  {supabaseTestMsg}
+                </p>
+              )}
             </div>
-          )}
-        </TaskCard>
+          </section>
+        </div>
 
-        {/* Save & Actions */}
+        {/* 4. Hành động lưu */}
         <section
-          className="card"
-          style={{
-            padding: "16px 20px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 12,
-            background: "var(--color-card-bg)",
-            borderColor: "var(--color-card-border)",
-          }}
+          style={{ animationDelay: "170ms" }}
+          className="stagger-item xmas-bright-box rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md"
         >
-          {savedMsg && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                padding: "10px 12px",
-                borderRadius: "var(--radius-sm)",
-                border: "1px solid var(--color-success-border)",
-                background: "var(--color-success-soft)",
-                color: "var(--color-success)",
-                fontWeight: 600,
-                fontSize: "0.9rem",
-              }}
+          <div className="flex items-center gap-2">
+            <span
+              className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary"
+              style={{ fontVariationSettings: "'FILL' 1" }}
+              aria-hidden="true"
             >
-              <CheckCircle2 size={17} aria-hidden="true" />
-              <span>{savedMsg}</span>
-            </div>
-          )}
-
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button type="submit" className="btn btn-primary">
-              <Save size={16} aria-hidden="true" />
-              <span>Lưu cấu hình</span>
-            </button>
-            <button type="button" className="btn btn-amber" onClick={handleTestAnki}>
-              <PlugZap size={16} aria-hidden="true" />
-              <span>Kiểm tra kết nối Anki</span>
-            </button>
+              check_circle
+            </span>
+            <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface text-pretty">
+              {savedMsg || "Mọi thay đổi được lưu an toàn ngay trên máy của bạn."}
+            </p>
           </div>
+          <button
+            type="submit"
+            onClick={spawnNeonRipple}
+            className="ripple-host neon-gradient-btn inline-flex items-center justify-center gap-1.5 px-6 py-3 rounded-md font-label text-label-lg shrink-0"
+          >
+            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+              save
+            </span>
+            <span>Lưu cài đặt</span>
+          </button>
         </section>
       </form>
     </div>

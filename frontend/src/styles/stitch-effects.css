@@ -1,0 +1,614 @@
+/* ==========================================================================
+   NoelLingo / Stitch Interactive 3D, Neon Gradient & Glassmorphism Effects
+   ========================================================================== */
+
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* Gentle Ambient Pointer Glow */
+.glow-surface {
+  position: relative;
+  overflow: hidden;
+}
+
+.glow-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 280ms ease-out;
+  background: radial-gradient(
+    380px circle at var(--glow-x, 50%) var(--glow-y, 50%),
+    rgba(34, 211, 238, 0.16),
+    rgba(192, 38, 211, 0.11) 42%,
+    rgba(235, 194, 85, 0.09) 70%,
+    transparent 85%
+  );
+  z-index: 1;
+}
+
+.glow-surface:hover::before,
+.glow-surface:focus-within::before {
+  opacity: 1;
+}
+
+/* Neon Gradient Primary CTA in Dark Mode, Clean Emerald in Light Mode */
+.dark .btn-neon-primary {
+  background: linear-gradient(135deg, #34F5A8 0%, #88D6AF 55%, #5EEAD4 100%);
+  color: #003824;
+  box-shadow: 0 0 18px rgba(52, 245, 168, 0.28), 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.dark .btn-neon-primary:hover:not(:disabled) {
+  box-shadow: 0 0 26px rgba(52, 245, 168, 0.45), 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+.dark .hero-aurora-bar {
+  background: linear-gradient(
+    135deg,
+    rgba(19, 28, 39, 0.94) 0%,
+    rgba(14, 48, 42, 0.88) 60%,
+    rgba(38, 22, 36, 0.86) 100%
+  );
+}
+
+.dark .xmas-bright-box {
+  background: linear-gradient(
+    135deg,
+    rgba(16, 185, 129, 0.16) 0%,
+    rgba(225, 29, 72, 0.12) 55%,
+    rgba(250, 204, 21, 0.14) 100%
+  );
+  box-shadow:
+    0 0 22px rgba(250, 204, 21, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Vivid Neon & Glassmorphism Surfaces */
+.dark .neon-glass-card {
+  background: linear-gradient(155deg, rgba(23, 32, 43, 0.88) 0%, rgba(16, 22, 36, 0.92) 100%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.45),
+    0 0 26px rgba(139, 92, 246, 0.12),
+    inset 0 1px 0 rgba(167, 139, 250, 0.22);
+}
+
+.dark .neon-hero-panel {
+  background: linear-gradient(
+    135deg,
+    rgba(19, 24, 42, 0.94) 0%,
+    rgba(44, 20, 62, 0.86) 48%,
+    rgba(14, 44, 58, 0.90) 100%
+  );
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.38),
+    0 0 32px rgba(34, 211, 238, 0.12),
+    inset 0 1px 0 rgba(34, 211, 238, 0.25);
+}
+
+/* Multi-color Electric Gradient Primary CTA */
+.neon-gradient-btn {
+  background: linear-gradient(135deg, #096444 0%, #2E7D5B 55%, #0F766E 100%);
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px rgba(9, 100, 68, 0.22);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+}
+
+.dark .neon-gradient-btn {
+  background: linear-gradient(135deg, #6D28D9 0%, #A21CAF 52%, #0E7490 100%);
+  color: #FFFFFF;
+  box-shadow: 0 0 20px rgba(192, 38, 211, 0.32), 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.neon-gradient-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(9, 100, 68, 0.28);
+}
+
+.dark .neon-gradient-btn:hover:not(:disabled) {
+  box-shadow: 0 0 28px rgba(34, 211, 238, 0.45), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.neon-gradient-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Warm Neon Amber/Rose Button */
+.neon-amber-btn {
+  background: linear-gradient(135deg, #B71D33 0%, #9F1239 100%);
+  color: #FFFFFF;
+  box-shadow: 0 6px 14px rgba(183, 29, 51, 0.22);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+}
+
+.dark .neon-amber-btn {
+  background: linear-gradient(135deg, #BE123C 0%, #B45309 100%);
+  color: #FFFFFF;
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.28), 0 6px 14px rgba(0, 0, 0, 0.24);
+}
+
+.neon-amber-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.dark .neon-amber-btn:hover:not(:disabled) {
+  box-shadow: 0 0 26px rgba(251, 146, 60, 0.42), 0 8px 18px rgba(0, 0, 0, 0.32);
+}
+
+.neon-amber-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Active Provider Tile Glow */
+.provider-card-active {
+  border-color: #096444 !important;
+  box-shadow: 0 0 0 2px rgba(9, 100, 68, 0.22), 0 10px 22px rgba(9, 100, 68, 0.10);
+}
+
+.dark .provider-card-active {
+  border-color: rgba(34, 211, 238, 0.68) !important;
+  box-shadow: 0 0 20px rgba(34, 211, 238, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* 3D Perspective & Card Flip / Tilt */
+.perspective-stage {
+  perspective: 1200px;
+}
+
+.perspective-card {
+  perspective: 1000px;
+}
+
+.tilt-card-inner {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease;
+}
+
+.card-3d-inner {
+  transform-style: preserve-3d;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-3d-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.card-3d-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transition: opacity 220ms ease-out;
+}
+
+.card-3d-back {
+  transform: rotateY(180deg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.card-3d-inner.is-flipped .card-3d-face:not(.card-3d-back) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.card-3d-inner.is-flipped .card-3d-back {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Flowing Gradient Progress & Chart Bars */
+@keyframes gradient-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.neon-progress-fill {
+  background: linear-gradient(90deg, #096444, #2E7D5B, #06B6D4, #096444);
+  background-size: 200% 100%;
+  animation: gradient-flow 4s ease infinite;
+}
+
+.dark .neon-progress-fill {
+  background: linear-gradient(90deg, #8B5CF6, #22D3EE, #EC4899, #FB923C, #8B5CF6);
+  background-size: 200% 100%;
+}
+
+.neon-bar-cyan {
+  background: linear-gradient(90deg, #096444, #0D9488, #06B6D4);
+  background-size: 200% 100%;
+  animation: gradient-flow 4s ease infinite;
+}
+
+.dark .neon-bar-cyan {
+  background: linear-gradient(90deg, #6D28D9, #06B6D4, #34F5A8);
+  background-size: 200% 100%;
+}
+
+.neon-bar-magenta {
+  background: linear-gradient(90deg, #B71D33, #D97706, #EBC255);
+  background-size: 200% 100%;
+  animation: gradient-flow 4.5s ease infinite;
+}
+
+.dark .neon-bar-magenta {
+  background: linear-gradient(90deg, #DB2777, #FB923C, #FACC15);
+  background-size: 200% 100%;
+}
+
+/* Breathing Pulse for Active Status & Streak */
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(1.25);
+  }
+}
+
+.pulse-dot {
+  animation: soft-pulse 2.2s ease-in-out infinite;
+}
+
+/* Staggered Entrance */
+@keyframes fade-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.stagger-item {
+  animation: fade-up-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Neon Click Ripple */
+.ripple-host {
+  position: relative;
+  overflow: hidden;
+}
+
+@keyframes ripple-burst {
+  from {
+    transform: scale(0);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(3.5);
+    opacity: 0;
+  }
+}
+
+.neon-ripple {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  margin-left: -24px;
+  margin-top: -24px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.7), rgba(236, 72, 153, 0.35), transparent);
+  pointer-events: none;
+  animation: ripple-burst 550ms ease-out forwards;
+}
+
+.phrase-save-pill {
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms ease;
+}
+
+.phrase-save-pill:hover {
+  transform: translateY(-1px);
+}
+
+@keyframes float-ornament {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(1.5deg);
+  }
+}
+
+.animate-ornament {
+  animation: float-ornament 4.5s ease-in-out infinite;
+}
+
+@keyframes xmas-bg-drift {
+  0%,
+  100% {
+    transform: scale(1.04) translate3d(0px, 0px, 0);
+  }
+  50% {
+    transform: scale(1.10) translate3d(-1.5%, -1%, 0);
+  }
+}
+
+.xmas-bg-animated {
+  animation: xmas-bg-drift 18s ease-in-out infinite;
+}
+
+/* Stitch Christmas Music Player: Glassmorphism, Neon Glow & Audio Wave */
+.xmas-glass-panel {
+  background: rgba(255, 255, 255, 0.90);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(9, 100, 68, 0.18);
+  box-shadow:
+    0 8px 24px rgba(19, 28, 39, 0.12),
+    0 20px 44px rgba(19, 28, 39, 0.14);
+}
+
+.dark .xmas-glass-panel {
+  background: rgba(23, 32, 44, 0.86);
+  border: 1px solid rgba(218, 227, 243, 0.14);
+  box-shadow:
+    0 6px 16px rgba(5, 10, 18, 0.45),
+    0 18px 44px rgba(5, 10, 18, 0.68);
+}
+
+.neon-mint-glow {
+  box-shadow:
+    0 6px 16px rgba(9, 100, 68, 0.22),
+    0 0 14px rgba(9, 100, 68, 0.14);
+}
+
+.dark .neon-mint-glow {
+  box-shadow:
+    0 0 20px rgba(136, 214, 175, 0.32),
+    0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.neon-mint-glow:hover:not(:disabled) {
+  box-shadow:
+    0 8px 20px rgba(9, 100, 68, 0.28),
+    0 0 20px rgba(9, 100, 68, 0.20);
+}
+
+.dark .neon-mint-glow:hover:not(:disabled) {
+  box-shadow:
+    0 0 26px rgba(136, 214, 175, 0.48),
+    0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.starlight-glow {
+  box-shadow: 0 0 16px rgba(235, 194, 85, 0.22);
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spinSlow 9s linear infinite;
+}
+
+@keyframes wavePulse {
+  0%,
+  100% {
+    transform: scaleY(0.42);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.wave-bar-1 {
+  animation: wavePulse 1.1s ease-in-out infinite;
+}
+
+.wave-bar-2 {
+  animation: wavePulse 0.85s ease-in-out 0.2s infinite;
+}
+
+.wave-bar-3 {
+  animation: wavePulse 1.25s ease-in-out 0.4s infinite;
+}
+
+.playlist-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.playlist-scroll::-webkit-scrollbar-track {
+  background: rgba(190, 201, 193, 0.25);
+  border-radius: 9999px;
+}
+
+.dark .playlist-scroll::-webkit-scrollbar-track {
+  background: rgba(19, 28, 39, 0.45);
+}
+
+.playlist-scroll::-webkit-scrollbar-thumb {
+  background: rgba(9, 100, 68, 0.35);
+  border-radius: 9999px;
+}
+
+.dark .playlist-scroll::-webkit-scrollbar-thumb {
+  background: rgba(136, 214, 175, 0.30);
+}
+
+.playlist-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(9, 100, 68, 0.55);
+}
+
+.dark .playlist-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(136, 214, 175, 0.50);
+}
+
+/* Stitch Streak Calendar Modal: 3D Glass, Cursor Halo, Day Cell Hover & Stamp Celebration */
+.calendar-glass-modal {
+  background: rgba(248, 250, 255, 0.92);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(9, 100, 68, 0.16);
+  box-shadow:
+    0 10px 28px rgba(15, 23, 42, 0.10),
+    0 24px 52px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  transform-style: preserve-3d;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease, border-color 0.3s ease;
+}
+
+.dark .calendar-glass-modal {
+  background: rgba(23, 32, 44, 0.86);
+  border: 1px solid rgba(218, 227, 243, 0.14);
+  box-shadow:
+    0 6px 16px rgba(5, 10, 18, 0.45),
+    0 24px 52px rgba(5, 10, 18, 0.75),
+    inset 0 1px 0 rgba(218, 227, 243, 0.12);
+}
+
+.calendar-modal-halo {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    rgba(9, 100, 68, 0.12),
+    rgba(109, 84, 0, 0.06) 40%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  z-index: 0;
+}
+
+.dark .calendar-modal-halo {
+  background: radial-gradient(
+    420px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    rgba(136, 214, 175, 0.15),
+    rgba(235, 194, 85, 0.07) 40%,
+    transparent 70%
+  );
+}
+
+.calendar-glass-modal:hover .calendar-modal-halo {
+  opacity: 1;
+}
+
+@keyframes todayBreathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(235, 194, 85, 0.55), 0 0 14px rgba(235, 194, 85, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 2px rgba(235, 194, 85, 0.92), 0 0 22px rgba(235, 194, 85, 0.42);
+  }
+}
+
+.today-breathe {
+  animation: todayBreathe 2.6s ease-in-out infinite;
+}
+
+.calendar-day-cell {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease,
+    border-color 0.22s ease,
+    background-color 0.22s ease;
+  transform-style: preserve-3d;
+}
+
+.calendar-day-cell:hover,
+.calendar-day-cell:focus-visible {
+  transform: translateY(-3px) scale(1.06);
+  z-index: 10;
+}
+
+@keyframes stampPop {
+  0% {
+    transform: scale(1.42) rotate(-8deg);
+    opacity: 0.4;
+  }
+  60% {
+    transform: scale(0.94) rotate(2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.stamp-animate {
+  animation: stampPop 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes flashGlow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(136, 214, 175, 0.8);
+  }
+  50% {
+    box-shadow: 0 0 36px 12px rgba(136, 214, 175, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 20px rgba(136, 214, 175, 0.25);
+  }
+}
+
+.celebrate-flash {
+  animation: flashGlow 0.8s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neon-progress-fill,
+  .neon-bar-cyan,
+  .neon-bar-magenta,
+  .pulse-dot,
+  .stagger-item,
+  .animate-ornament,
+  .xmas-bg-animated,
+  .animate-spin-slow,
+  .wave-bar-1,
+  .wave-bar-2,
+  .wave-bar-3,
+  .today-breathe,
+  .stamp-animate,
+  .celebrate-flash {
+    animation: none !important;
+  }
+  .card-3d-inner,
+  .tilt-card-inner,
+  .calendar-glass-modal,
+  .calendar-day-cell {
+    transition: none !important;
+  }
+}

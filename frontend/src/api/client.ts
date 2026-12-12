@@ -81,6 +81,19 @@ export const api = {
     }),
 
   listFlashcards: () => request<Flashcard[]>("/flashcards"),
+  explainVocab: (payload: {
+    lesson_id: number;
+    term: string;
+    english_sentence: string;
+    vietnamese_context?: string;
+  }) =>
+    request<{ meaning_vi: string; note: string; example_en: string; offline: boolean }>(
+      "/vocab/explain",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
   createFlashcard: (payload: {
     lesson_id: number;
     front_vi: string;

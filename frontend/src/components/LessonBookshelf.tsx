@@ -85,7 +85,7 @@ function getBookTheme(lessonId: number): BookTheme {
 }
 
 function getStatusLabel(status: Lesson["status"]) {
-  if (status === "completed") return "Đã hoàn thành D2R";
+  if (status === "completed") return "Đã hoàn thành 2 bước";
   if (status === "drafting") return "Đang sửa Lượt 1";
   return "Mới";
 }
@@ -182,7 +182,7 @@ export function LessonBookshelf({
 
                         <span className="book-3d-footer">
                           <span className="book-3d-source">{lesson.source_name}</span>
-                          <span className="book-3d-words">{lesson.word_count} từ thực</span>
+                          <span className="book-3d-words">{lesson.word_count} từ</span>
                         </span>
 
                         <span className="book-3d-foil-band" aria-hidden="true" />
@@ -295,14 +295,14 @@ export function LessonBookshelf({
                         </div>
                         <div>
                           <strong style={{ color: "var(--color-text)" }}>Độ dài:</strong>{" "}
-                          {openedBook.word_count} từ thực
+                          {openedBook.word_count} từ
                         </div>
                         <div>
-                          <strong style={{ color: "var(--color-text)" }}>Tác giả / Nguồn:</strong>{" "}
+                          <strong style={{ color: "var(--color-text)" }}>Tác giả / Kênh:</strong>{" "}
                           {openedBook.author || "Sưu tầm cá nhân"}
                         </div>
                         <div>
-                          <strong style={{ color: "var(--color-text)" }}>Gợi ý giàn giáo:</strong>{" "}
+                          <strong style={{ color: "var(--color-text)" }}>Gợi ý học tập:</strong>{" "}
                           {openedBook.vocab_hints.length} từ vựng •{" "}
                           {openedBook.grammar_hints.length} cấu trúc
                         </div>
@@ -315,7 +315,7 @@ export function LessonBookshelf({
                       <div className="open-book-actions">
                         <button
                           type="button"
-                          className="btn btn-primary"
+                          className="btn-neon-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-sm shadow-sm transition-transform hover:-translate-y-0.5"
                           onClick={() => {
                             const id = openedBook.id;
                             setOpenedBook(null);
@@ -328,7 +328,7 @@ export function LessonBookshelf({
 
                         <button
                           type="button"
-                          className="btn btn-danger-outline"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-error/30 dark:border-dark-error/40 text-light-error dark:text-dark-error font-label text-label-sm hover:bg-light-error-container dark:hover:bg-dark-error-container transition-colors"
                           onClick={() => {
                             const target = openedBook;
                             setOpenedBook(null);

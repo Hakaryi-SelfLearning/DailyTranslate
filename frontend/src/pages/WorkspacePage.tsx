@@ -1,33 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import {
-  AlertTriangle,
-  Award,
-  BookmarkCheck,
-  BookmarkPlus,
-  BookMarked,
-  BookOpen,
-  CalendarDays,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Layers,
-  Sparkles,
-  Square,
-  UploadCloud,
-  Volume2,
-} from "lucide-react";
 import { api } from "../api/client";
-import { HuggingFrameCat, PawBadgeIcon, ReadingCat, StudyCatMascot } from "../components/CartoonCats";
 import { FocusTimer } from "../components/FocusTimer";
 import { SolutionVocabText } from "../components/SolutionVocabText";
-import { Chips, LiquidTabs, PromptComposer, SlingSlider, TaskCard } from "../components/pin-ui";
 import type { Flashcard, Lesson, MqmError, ScoreSummary, StreakInfo } from "../types";
+import { handleGlowPointerMove, spawnNeonRipple } from "../utils/interactiveEffects";
 import { alignSentenceByIndex } from "../utils/sentenceAlign";
 import { isTtsSupported, speakText, stopSpeaking } from "../utils/tts";
-import "./WorkspacePage.css";
 
 type ScaffoldingLevel = "full" | "vocab_only" | "hidden";
 
@@ -39,7 +18,20 @@ interface WorkspacePageProps {
   onGoToFlashcards: () => void;
   streak: StreakInfo | null;
   onRefreshStreak: () => Promise<void>;
-  onOpenCalendar: () => void;
+}
+
+function formatFriendlyErrorCategory(category: string): string {
+  const lower = category.toLowerCase();
+  if (lower.includes("accuracy")) return "Sai / thiếu nghĩa";
+  if (lower.includes("fluency") || lower.includes("style")) return "Cách chọn từ & văn phong";
+  return category;
+}
+
+function formatFriendlySeverity(severity: string): { label: string; isMajor: boolean } {
+  const lower = severity.toLowerCase();
+  if (lower === "major") return { label: "Lỗi nặng", isMajor: true };
+  if (lower === "minor") return { label: "Lỗi nhẹ", isMajor: false };
+  return { label: severity, isMajor: false };
 }
 
 export function WorkspacePage({
@@ -48,9 +40,8 @@ export function WorkspacePage({
   onSelectLesson,
   onRefreshLessons,
   onGoToFlashcards,
-  streak,
+  streak: _streak,
   onRefreshStreak,
-  onOpenCalendar,
 }: WorkspacePageProps) {
   const reduced = useReducedMotion();
   const lesson = useMemo(
@@ -63,8 +54,10 @@ export function WorkspacePage({
   const [draftText, setDraftText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  // Feature 3: Sentence Focus Mode (default: sentence)
+  // Sentence Focus Mode (default: sentence)
   const [focusMode, setFocusMode] = useState<"paragraph" | "sentence">(() => {
     try {
       return localStorage.getItem("dt_focus_mode") === "paragraph" ? "paragraph" : "sentence";
@@ -74,18 +67,18 @@ export function WorkspacePage({
   });
   const [activeSentenceIdx, setActiveSentenceIdx] = useState(0);
 
-  // Feature 1: TTS & Shadowing
+  // TTS & Shadowing
   const [ttsLang, setTtsLang] = useState<"en-US" | "en-GB">("en-US");
   const [ttsRate, setTtsRate] = useState<number>(1.0);
   const [speakingTarget, setSpeakingTarget] = useState<"draft" | "polish" | "reference" | null>(null);
   const isSpeakingDraft = speakingTarget === "draft";
 
-  // Feature 2: Quick Save Flashcards from hints & generated solutions
+  // Quick Save Flashcards
   const [savedHintKeys, setSavedHintKeys] = useState<Record<string, boolean>>({});
   const [savedFlashcards, setSavedFlashcards] = useState<Flashcard[]>([]);
   const [rightPaneTab, setRightPaneTab] = useState<"editor" | "history">("editor");
 
-  // D2R state for current lesson (Step 2 only)
+  // Evaluation Result
   const [round2Result, setRound2Result] = useState<{
     remaining_errors: MqmError[];
     score: ScoreSummary;
@@ -96,6 +89,7 @@ export function WorkspacePage({
     alignmentExact?: boolean;
   } | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const evalPanelRef = useRef<HTMLElement>(null);
 
   const sentences = useMemo(() => {
     if (!lesson?.raw_text) return [];
@@ -107,7 +101,18 @@ export function WorkspacePage({
 
   const lastSavedLessonRef = useRef<number | null>(null);
 
-  // Restore matching draft and Round 1 / Round 2 history for current lesson + mode + sentence
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     if (!lesson) return;
     setErrorMsg(null);
@@ -192,7 +197,6 @@ export function WorkspacePage({
       return;
     }
 
-    // Priority 2 (Sentence mode fallback): align completed full-paragraph Round 2 attempt per sentence
     const paragraphR2 = [...lesson.attempts]
       .reverse()
       .find((a) => a.round === 2 && !(a.target_sentence ?? "").trim());
@@ -258,78 +262,7 @@ export function WorkspacePage({
     return trimmed ? trimmed.split(/\s+/).length : 0;
   }, [draftText]);
 
-  const last7Days = useMemo(() => {
-    const base = streak?.today ? new Date(streak.today + "T00:00:00") : new Date();
-    const items: Array<{ dateStr: string; label: string; isToday: boolean }> = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(base);
-      d.setDate(base.getDate() - i);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, "0");
-      const dd = String(d.getDate()).padStart(2, "0");
-      items.push({
-        dateStr: `${yyyy}-${mm}-${dd}`,
-        label: `${d.getDate()}/${d.getMonth() + 1}`,
-        isToday: i === 0,
-      });
-    }
-    return items;
-  }, [streak?.today]);
-
-  const focusTabItems = useMemo(
-    () => [
-      { id: "paragraph", label: "Cả đoạn" },
-      { id: "sentence", label: "Từng câu" },
-    ],
-    []
-  );
-
-  const hintTabItems = useMemo(() => {
-    const items = [
-      {
-        id: "vocab",
-        label: "Collocations & CEFR",
-        badge: lesson?.vocab_hints.length ?? 0,
-      },
-    ];
-    if (scaffoldingLevel === "full") {
-      items.push({
-        id: "grammar",
-        label: "Khung câu ngữ pháp",
-        badge: lesson?.grammar_hints.length ?? 0,
-      });
-    }
-    return items;
-  }, [lesson?.vocab_hints.length, lesson?.grammar_hints.length, scaffoldingLevel]);
-
-  const rightTabItems = useMemo(
-    () => [
-      { id: "editor", label: "Làm bài hiện tại" },
-      { id: "history", label: "Lịch sử đã sửa", badge: lesson?.attempts.length ?? 0 },
-    ],
-    [lesson?.attempts.length]
-  );
-
-  const scaffoldingChipItems = useMemo(
-    () => [
-      { id: "full", label: "Đầy đủ", icon: <Eye size={14} aria-hidden="true" /> },
-      { id: "vocab_only", label: "Chỉ từ vựng" },
-      { id: "hidden", label: "Thử thách", icon: <EyeOff size={14} aria-hidden="true" /> },
-    ],
-    []
-  );
-
-  const ttsLangChipItems = useMemo(
-    () => [
-      { id: "en-US", label: "Giọng Mỹ (US)" },
-      { id: "en-GB", label: "Giọng Anh (UK)" },
-    ],
-    []
-  );
-
   const currentStep = round2Result ? 2 : 1;
-  const catMood = round2Result ? "celebrate" : "idle";
-  const studiedSet = new Set(streak?.studied_dates ?? []);
 
   const handleRound2Submit = async () => {
     if (!lesson || !draftText.trim()) return;
@@ -354,8 +287,12 @@ export function WorkspacePage({
       }
       await onRefreshLessons();
       await onRefreshStreak();
+      showToast("Đã chấm điểm và gợi ý sửa lỗi chi tiết cho bài dịch!");
+      window.setTimeout(() => {
+        evalPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 120);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Lỗi khi chấm bản sửa Lượt 2");
+      setErrorMsg(err instanceof Error ? err.message : "Không thể chấm bài dịch lúc này.");
     } finally {
       setSubmitting(false);
     }
@@ -365,9 +302,11 @@ export function WorkspacePage({
     setSyncMessage(null);
     try {
       const res = await api.ankiSync(cardIds.length ? cardIds : undefined);
-      setSyncMessage(res.message || `Đã đẩy ${res.synced_count} thẻ sang AnkiConnect!`);
+      const msg = res.message || `Đã gửi ${res.synced_count} thẻ vào ứng dụng thẻ nhớ!`;
+      setSyncMessage(msg);
+      showToast(msg);
     } catch (err) {
-      setSyncMessage(err instanceof Error ? err.message : "Không thể đồng bộ Anki.");
+      setSyncMessage(err instanceof Error ? err.message : "Chưa thể đồng bộ sang ứng dụng thẻ nhớ.");
     }
   };
 
@@ -382,6 +321,7 @@ export function WorkspacePage({
       if (prev.some((c) => c.id === created.id)) return prev;
       return [created, ...prev];
     });
+    showToast(`Đã lưu thẻ: “${payload.back_en}”`);
     return created;
   };
 
@@ -393,18 +333,15 @@ export function WorkspacePage({
   ) => {
     if (!lesson || savedHintKeys[key]) return;
     try {
-      const created = await handleSaveSolutionFlashcard({
+      await handleSaveSolutionFlashcard({
         lesson_id: lesson.id,
         front_vi: frontVi,
         back_en: backEn,
         note,
       });
       setSavedHintKeys((prev) => ({ ...prev, [key]: true }));
-      if (created.already_exists) {
-        setSavedHintKeys((prev) => ({ ...prev, [key]: true }));
-      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Không thể lưu thẻ nhanh.");
+      setErrorMsg(err instanceof Error ? err.message : "Không thể lưu thẻ nhớ.");
     }
   };
 
@@ -427,16 +364,17 @@ export function WorkspacePage({
     });
   };
 
-  const handleToggleSpeakDraft = () => {
-    handleToggleSpeak("draft", draftText);
-  };
-
   if (!lesson) {
     return (
-      <div className="card" style={{ padding: 36, textAlign: "center" }}>
-        <h2>Chưa có bài học nào</h2>
-        <p style={{ color: "var(--color-text-muted)" }}>
-          Hãy sang tab <strong>Kho Bài Học</strong> để tải bài từ RSS hoặc dán văn bản tiếng Việt của bạn.
+      <div className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
+        <span className="material-symbols-outlined text-display-lg text-light-primary dark:text-dark-primary" aria-hidden="true">
+          menu_book
+        </span>
+        <h2 className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">
+          Chưa có bài học nào
+        </h2>
+        <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          Hãy sang mục <strong>Kho Bài Học</strong> để lấy bài từ kênh tin hoặc dán đoạn văn tiếng Việt của bạn.
         </p>
       </div>
     );
@@ -444,458 +382,628 @@ export function WorkspacePage({
 
   const ttsAvailable = isTtsSupported();
   const activeHintTab = scaffoldingLevel === "full" ? hintTab : "vocab";
-  const avgScore = round2Result
-    ? Math.round(
-        ((round2Result.score.accuracy_score ?? 85) + (round2Result.score.fluency_score ?? 85)) / 2
-      )
-    : 0;
 
   return (
-    <div>
-      {/* Mascot + 7-Day Mini Streak + Mini Focus Timer */}
-      <div className="workspace-grid" style={{ marginBottom: 14, alignItems: "stretch" }}>
-        <StudyCatMascot mood={catMood} />
-
-        <div className="ws-top-controls">
-          <div className="card ws-streak-bar">
-            <div className="mini-streak-strip" aria-label="Lịch học 7 ngày gần nhất">
-              {last7Days.map((item) => {
-                const studied = studiedSet.has(item.dateStr);
-                return (
-                  <div
-                    key={item.dateStr}
-                    className={`mini-day-pill ${studied ? "studied" : ""} ${item.isToday ? "today" : ""}`}
-                    title={studied ? `${item.dateStr}: Đã học` : item.dateStr}
-                  >
-                    <span>{item.label}</span>
-                    {studied ? <PawBadgeIcon size={13} /> : <span style={{ opacity: 0.35 }}>•</span>}
-                  </div>
-                );
-              })}
+    <div className="flex flex-col gap-gutter-lg">
+      {/* 1. Lesson Selector, Metadata & Focus Timer Bar */}
+      <section
+        onPointerMove={handleGlowPointerMove}
+        className="hero-aurora-bar glow-surface rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md sm:p-gutter-lg shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-gutter-md"
+      >
+        <div className="relative z-10 flex flex-col gap-gutter-sm min-w-0">
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <div className="animate-ornament w-11 h-11 rounded-md bg-light-primary/12 dark:bg-dark-primary/15 border border-light-primary/30 dark:border-dark-primary/40 flex items-center justify-center text-light-primary dark:text-dark-primary shrink-0">
+              <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                auto_stories
+              </span>
             </div>
-            <button
-              type="button"
-              className="btn btn-amber"
-              style={{ padding: "7px 12px", fontSize: "0.82rem" }}
-              onClick={onOpenCalendar}
+            <label htmlFor="lesson-select" className="sr-only">
+              Chọn bài học
+            </label>
+            <select
+              id="lesson-select"
+              value={lesson.id}
+              onChange={(e) => onSelectLesson(Number(e.target.value))}
+              className="max-w-full sm:max-w-[440px] rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-headline text-title-lg py-2 pl-3 pr-9 focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
             >
-              <CalendarDays size={15} aria-hidden="true" />
-              <span>Mở tờ lịch</span>
-            </button>
+              {lessons.map((item) => (
+                <option key={item.id} value={item.id}>
+                  [{item.word_count} từ] {item.title}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <FocusTimer />
-        </div>
-      </div>
-
-      {/* Top Lesson Selector Bar */}
-      <div className="card ws-lesson-bar">
-        <div className="ws-lesson-select-wrap">
-          <label htmlFor="lesson-select" className="form-label" style={{ margin: 0 }}>
-            Bài đang luyện:
-          </label>
-          <select
-            id="lesson-select"
-            className="form-select"
-            value={lesson.id}
-            onChange={(e) => onSelectLesson(Number(e.target.value))}
-            style={{ minWidth: 280, maxWidth: 460 }}
-          >
-            {lessons.map((item) => (
-              <option key={item.id} value={item.id}>
-                [{item.word_count} từ] {item.title}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="ws-lesson-badges">
-          <span className="badge badge-orange">{lesson.topic_domain || "Đời sống"}</span>
-          <span className="badge badge-yellow">Văn phong: {lesson.topic_register}</span>
-          <span className="badge badge-neutral">{lesson.word_count} từ tiếng Việt đã tách</span>
-        </div>
-      </div>
-
-      {/* Main Split-Pane Workspace */}
-      <div className="workspace-grid">
-        {/* LEFT PANE: Vietnamese Passage & Scaffolding */}
-        <section className="card" style={{ padding: 22 }} aria-label="Văn bản gốc và giàn giáo gợi ý">
-          <div className="ws-pane-head">
-            <div>
-              <h1 style={{ fontSize: "1.25rem", margin: "0 0 6px" }}>{lesson.title}</h1>
-              <div style={{ fontSize: "0.84rem", color: "var(--color-text-muted)" }}>
-                Tác giả: <strong>{lesson.author}</strong> • Nguồn:{" "}
-                {lesson.source_url ? (
-                  <a href={lesson.source_url} target="_blank" rel="noreferrer">
-                    {lesson.source_name}
-                  </a>
-                ) : (
-                  lesson.source_name
-                )}
-              </div>
-            </div>
-
-            {/* Feature 3: Sentence Focus Toggle -> LiquidTabs */}
-            <LiquidTabs
-              items={focusTabItems}
-              value={focusMode}
-              onChange={(id) => setFocusMode(id as "paragraph" | "sentence")}
-              layoutId="workspace-focus-tabs"
-              size="sm"
-              ariaLabel="Chế độ đọc đoạn văn"
-            />
+          <div className="flex flex-wrap items-center gap-gutter-sm font-label text-label-sm">
+            <span className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary">
+              Chủ đề: {lesson.topic_domain || "Đời sống"}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Văn phong: {lesson.topic_register}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+              Số từ: {lesson.word_count} từ
+            </span>
           </div>
+        </div>
 
-          {focusMode === "paragraph" ? (
-            <div className="passage-text">{lesson.raw_text}</div>
-          ) : (
-            <div>
-              <div className="sentence-focus-list">
-                {sentences.map((sent, idx) => {
-                  const sentAttempts = lesson.attempts.filter(
-                    (a) => (a.target_sentence ?? "").trim() === sent.trim()
-                  );
-                  const latestRound2 = [...sentAttempts].reverse().find((a) => a.round === 2);
-                  const latestAny = sentAttempts[sentAttempts.length - 1];
-                  const isDone = Boolean(latestAny);
-                  const isActive = idx === activeSentenceIdx;
-                  const savedDisplay =
-                    latestRound2?.native_polish ||
-                    latestAny?.user_translation ||
-                    "";
+        <FocusTimer />
+      </section>
 
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      className={`sentence-focus-item ${isDone ? "done" : ""} ${isActive ? "active" : ""}`}
-                      onClick={() => setActiveSentenceIdx(idx)}
+      {/* Two-Column Translation Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+        {/* LEFT COLUMN (5 cols): Source Reader + Scaffolding */}
+        <div className="lg:col-span-5 flex flex-col gap-gutter-lg">
+          {/* 2. Vietnamese Source Text Reader */}
+          <section className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+            <header className="flex flex-wrap items-start justify-between gap-gutter-sm">
+              <div className="min-w-0">
+                <h1 className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">
+                  {lesson.title}
+                </h1>
+                <p className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                  Tác giả: <strong>{lesson.author}</strong> · Nguồn:{" "}
+                  {lesson.source_url ? (
+                    <a
+                      href={lesson.source_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-light-primary dark:text-dark-primary underline decoration-dotted"
                     >
-                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-                        <div>
-                          <span
-                            className={`ws-sentence-num ${
-                              isActive ? "ws-sentence-num--active" : isDone ? "ws-sentence-num--done" : ""
-                            }`}
-                          >
-                            [{idx + 1}]
-                          </span>
-                          <span>{sent}</span>
-                        </div>
-                        {isDone && (
-                          <span className="badge badge-success" style={{ fontSize: "0.7rem", padding: "1px 7px", whiteSpace: "nowrap" }}>
-                            {latestRound2 ? "✓ Đã xong" : "✓ Lượt 1"}
-                          </span>
-                        )}
-                      </div>
-
-                      {savedDisplay && (
-                        <div className="sentence-saved-answer">
-                          <strong>{latestRound2?.native_polish ? "Đáp án đã sửa:" : "Bản dịch đã lưu:"}</strong>{" "}
-                          {savedDisplay}
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
+                      {lesson.source_name}
+                    </a>
+                  ) : (
+                    lesson.source_name
+                  )}
+                </p>
               </div>
-              <div className="ws-sentence-nav">
+
+              {/* Reading Mode Switch */}
+              <div className="inline-flex p-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shrink-0">
                 <button
                   type="button"
-                  className="btn btn-outline"
-                  style={{ padding: "5px 10px", fontSize: "0.8rem" }}
-                  disabled={activeSentenceIdx <= 0}
-                  onClick={() => setActiveSentenceIdx((i) => Math.max(0, i - 1))}
+                  onClick={() => setFocusMode("sentence")}
+                  className={`px-3 py-1 rounded-sm font-label text-label-sm transition-colors ${
+                    focusMode === "sentence"
+                      ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                      : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  }`}
                 >
-                  <ChevronLeft size={14} aria-hidden="true" /> Câu trước
+                  Từng câu
                 </button>
-                <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--color-text-muted)" }}>
-                  Câu {Math.min(activeSentenceIdx + 1, sentences.length)} / {sentences.length}
-                </span>
                 <button
                   type="button"
-                  className="btn btn-amber"
-                  style={{ padding: "5px 10px", fontSize: "0.8rem" }}
-                  disabled={activeSentenceIdx >= sentences.length - 1}
-                  onClick={() => setActiveSentenceIdx((i) => Math.min(sentences.length - 1, i + 1))}
+                  onClick={() => setFocusMode("paragraph")}
+                  className={`px-3 py-1 rounded-sm font-label text-label-sm transition-colors ${
+                    focusMode === "paragraph"
+                      ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                      : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  }`}
                 >
-                  Câu tiếp <ChevronRight size={14} aria-hidden="true" />
+                  Cả đoạn
                 </button>
               </div>
-            </div>
-          )}
+            </header>
 
-          {/* Scaffolding Controls -> Chips */}
-          <div className="ws-scaffolding-head">
-            <h2 className="ws-scaffolding-title">
-              <ReadingCat />
-              <BookMarked size={18} color="var(--color-primary)" aria-hidden="true" />
-              <span>Giàn giáo gợi ý (Scaffolding)</span>
-            </h2>
-
-            <Chips
-              mode="single"
-              size="sm"
-              ariaLabel="Mức độ giàn giáo gợi ý"
-              value={scaffoldingLevel}
-              onChange={(val) => {
-                if (!val) return;
-                const next = val as ScaffoldingLevel;
-                setScaffoldingLevel(next);
-                if (next === "vocab_only" && hintTab === "grammar") {
-                  setHintTab("vocab");
-                }
-              }}
-              items={scaffoldingChipItems}
-            />
-          </div>
-
-          <AnimatePresence mode="wait" initial={false}>
-            {scaffoldingLevel === "hidden" ? (
-              <motion.div
-                key="scaffolding-hidden"
-                className="ws-challenge-box"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                transition={reduced ? { duration: 0 } : { duration: 0.2 }}
-              >
-                Đang bật chế độ <strong>Thử thách</strong> (giảm giàn giáo). Bạn hãy tự truy xuất từ vựng và cấu trúc câu trước khi mở lại gợi ý nếu cần!
-              </motion.div>
+            {focusMode === "paragraph" ? (
+              <div className="p-gutter-md rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+                <p className="font-body text-body-lg text-light-on-surface dark:text-dark-on-surface leading-relaxed whitespace-pre-wrap">
+                  {lesson.raw_text}
+                </p>
+              </div>
             ) : (
-              <motion.div
-                key="scaffolding-visible"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                transition={reduced ? { duration: 0 } : { duration: 0.2 }}
-              >
-                <div className="scaffolding-tabs">
-                  <LiquidTabs
-                    items={hintTabItems}
-                    value={activeHintTab}
-                    onChange={(id) => setHintTab(id as "vocab" | "grammar")}
-                    layoutId="workspace-hint-tabs"
-                    size="sm"
-                    ariaLabel="Loại gợi ý"
-                  />
+              <div className="flex flex-col gap-gutter-sm">
+                <div className="flex flex-col gap-gutter-xs max-h-[380px] overflow-y-auto pr-1">
+                  {sentences.map((sent, idx) => {
+                    const sentAttempts = lesson.attempts.filter(
+                      (a) => (a.target_sentence ?? "").trim() === sent.trim()
+                    );
+                    const latestRound2 = [...sentAttempts].reverse().find((a) => a.round === 2);
+                    const latestAny = sentAttempts[sentAttempts.length - 1];
+                    const isDone = Boolean(latestAny);
+                    const isActive = idx === activeSentenceIdx;
+                    const savedDisplay =
+                      latestRound2?.native_polish || latestAny?.user_translation || "";
+
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setActiveSentenceIdx(idx)}
+                        className={`w-full text-left rounded-lg p-3 border flex flex-col gap-1 transition-all ${
+                          isActive
+                            ? "bg-light-surface-container-low dark:bg-dark-surface-container-high border-light-primary dark:border-dark-primary shadow-sm"
+                            : isDone
+                              ? "bg-light-primary/5 dark:bg-dark-primary/10 border-light-primary/35 dark:border-dark-primary/35"
+                              : "bg-light-surface-container-low/50 dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-label text-label-sm">
+                          <span className="tabular-nums text-light-on-surface dark:text-dark-on-surface font-semibold">
+                            Câu {idx + 1}
+                          </span>
+                          <span
+                            className={
+                              isDone
+                                ? "text-light-primary dark:text-dark-primary"
+                                : isActive
+                                  ? "text-light-secondary dark:text-dark-secondary"
+                                  : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                            }
+                          >
+                            {latestRound2 ? "✓ Đã xong" : isDone ? "✓ Lượt 1" : isActive ? "Đang dịch" : "Chưa dịch"}
+                          </span>
+                        </div>
+                        <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                          {sent}
+                        </p>
+                        {savedDisplay && (
+                          <p className="font-body text-body-md text-light-primary dark:text-dark-primary italic truncate">
+                            ↳ {savedDisplay}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {activeHintTab === "vocab" && (
-                  <div>
-                    {lesson.vocab_hints.map((vh, i) => {
-                      const saveKey = `vocab-${lesson.id}-${i}`;
-                      const isSavedInBank = savedFlashcards.some((c) => {
-                        const cardKey = c.back_en.trim().toLowerCase();
-                        return vh.en_suggestion
-                          .split("/")
-                          .some((part) => part.trim().toLowerCase() === cardKey);
-                      });
-                      const isSaved = Boolean(savedHintKeys[saveKey]) || isSavedInBank;
-                      return (
-                        <div key={i} className="hint-card">
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <strong style={{ color: "var(--color-text)" }}>{vh.vi_phrase}</strong>
-                            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                              <span className="badge badge-neutral">{vh.pos}</span>
-                              <span className="badge badge-orange">CEFR {vh.cefr_sense}</span>
-                              <Chips
-                                mode="single"
-                                size="sm"
-                                className={`ws-save-chip ${isSaved ? "ws-save-chip--saved" : ""}`}
-                                ariaLabel={`Lưu thẻ ${vh.vi_phrase}`}
-                                value={isSaved ? saveKey : null}
-                                onChange={() => {
-                                  if (!isSaved) {
-                                    handleQuickSaveHint(
-                                      saveKey,
-                                      vh.vi_phrase,
-                                      vh.en_suggestion,
-                                      vh.collocation_note
-                                    );
-                                  }
-                                }}
-                                items={[
-                                  {
-                                    id: saveKey,
-                                    label: isSaved ? "Đã lưu" : "Lưu thẻ",
-                                    icon: isSaved ? (
-                                      <BookmarkCheck size={13} aria-hidden="true" />
-                                    ) : (
-                                      <BookmarkPlus size={13} aria-hidden="true" />
-                                    ),
-                                  },
-                                ]}
-                              />
-                            </div>
-                          </div>
+                <footer className="flex items-center justify-between pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant">
+                  <button
+                    type="button"
+                    disabled={activeSentenceIdx <= 0}
+                    onClick={() => setActiveSentenceIdx((i) => Math.max(0, i - 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface font-label text-label-sm disabled:opacity-45"
+                  >
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      arrow_back
+                    </span>
+                    <span>Câu trước</span>
+                  </button>
+                  <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                    Câu {Math.min(activeSentenceIdx + 1, sentences.length)} / {sentences.length}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={activeSentenceIdx >= sentences.length - 1}
+                    onClick={() => setActiveSentenceIdx((i) => Math.min(sentences.length - 1, i + 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface font-label text-label-sm disabled:opacity-45"
+                  >
+                    <span>Câu tiếp</span>
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      arrow_forward
+                    </span>
+                  </button>
+                </footer>
+              </div>
+            )}
+          </section>
 
-                          <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <span style={{ fontWeight: 700, color: "var(--color-primary-hover)" }}>
-                              → {vh.en_suggestion}
-                            </span>
-                            {ttsAvailable && (
+          {/* 3. Scaffolding (Giàn giáo gợi ý) */}
+          <section className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+            <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div className="flex items-center gap-2">
+                <span
+                  className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary"
+                  aria-hidden="true"
+                >
+                  lightbulb
+                </span>
+                <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                  Giàn giáo gợi ý
+                </h2>
+              </div>
+
+              <div className="inline-flex p-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+                {(
+                  [
+                    { id: "full", label: "Đầy đủ" },
+                    { id: "vocab_only", label: "Chỉ từ vựng" },
+                    { id: "hidden", label: "Ẩn (Thử thách)" },
+                  ] as const
+                ).map((lvl) => (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    onClick={() => {
+                      setScaffoldingLevel(lvl.id);
+                      if (lvl.id === "vocab_only" && hintTab === "grammar") {
+                        setHintTab("vocab");
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-sm font-label text-label-sm transition-colors ${
+                      scaffoldingLevel === lvl.id
+                        ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                        : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    }`}
+                  >
+                    {lvl.label}
+                  </button>
+                ))}
+              </div>
+            </header>
+
+            <AnimatePresence mode="wait" initial={false}>
+              {scaffoldingLevel === "hidden" ? (
+                <motion.div
+                  key="challenge"
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={reduced ? { duration: 0 } : { duration: 0.2 }}
+                  className="p-gutter-md rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-center flex flex-col items-center gap-1"
+                >
+                  <span
+                    className="material-symbols-outlined text-headline-sm text-light-secondary dark:text-dark-secondary"
+                    aria-hidden="true"
+                  >
+                    visibility_off
+                  </span>
+                  <p className="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                    Chế độ Thử thách đang bật
+                  </p>
+                  <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Tự dịch hoàn toàn không gợi ý để kiểm tra phản xạ từ vựng của bạn.
+                  </p>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="visible"
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={reduced ? { duration: 0 } : { duration: 0.2 }}
+                  className="flex flex-col gap-gutter-sm"
+                >
+                  <div className="flex items-center gap-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
+                    <button
+                      type="button"
+                      onClick={() => setHintTab("vocab")}
+                      className={`px-3 py-1.5 rounded-md font-label text-label-sm transition-colors ${
+                        activeHintTab === "vocab"
+                          ? "bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary"
+                          : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                      }`}
+                    >
+                      Từ vựng ({lesson.vocab_hints.length})
+                    </button>
+                    {scaffoldingLevel === "full" && (
+                      <button
+                        type="button"
+                        onClick={() => setHintTab("grammar")}
+                        className={`px-3 py-1.5 rounded-md font-label text-label-sm transition-colors ${
+                          activeHintTab === "grammar"
+                            ? "bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary"
+                            : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                        }`}
+                      >
+                        Ngữ pháp ({lesson.grammar_hints.length})
+                      </button>
+                    )}
+                  </div>
+
+                  {activeHintTab === "vocab" && (
+                    <div className="flex flex-col gap-gutter-sm">
+                      {lesson.vocab_hints.map((vh, i) => {
+                        const saveKey = `vocab-${lesson.id}-${i}`;
+                        const isSavedInBank = savedFlashcards.some((c) => {
+                          const cardKey = c.back_en.trim().toLowerCase();
+                          return vh.en_suggestion
+                            .split("/")
+                            .some((part) => part.trim().toLowerCase() === cardKey);
+                        });
+                        const isSaved = Boolean(savedHintKeys[saveKey]) || isSavedInBank;
+
+                        return (
+                          <article
+                            key={i}
+                            className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-2"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                                  {vh.vi_phrase}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm">
+                                  {vh.pos}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary font-label text-label-sm">
+                                  Mức {vh.cefr_sense}
+                                </span>
+                              </div>
                               <button
                                 type="button"
-                                className="btn btn-outline"
-                                style={{ padding: "2px 7px", fontSize: "0.74rem" }}
-                                title="Nghe phát âm cụm từ này"
-                                onClick={() => speakText(vh.en_suggestion.split("/")[0], { lang: ttsLang, rate: ttsRate })}
+                                disabled={isSaved}
+                                onClick={() =>
+                                  handleQuickSaveHint(
+                                    saveKey,
+                                    vh.vi_phrase,
+                                    vh.en_suggestion,
+                                    vh.collocation_note
+                                  )
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-label text-label-sm shrink-0 transition-colors ${
+                                  isSaved
+                                    ? "bg-light-primary/15 dark:bg-dark-primary/15 border-light-primary/40 dark:border-dark-primary/40 text-light-primary dark:text-dark-primary"
+                                    : "bg-light-surface-container-lowest dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary hover:border-light-primary dark:hover:border-dark-primary"
+                                }`}
                               >
-                                <Volume2 size={13} aria-hidden="true" />
-                                <span>Nghe</span>
+                                <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                                  {isSaved ? "bookmark_added" : "bookmark_add"}
+                                </span>
+                                <span>{isSaved ? "Đã lưu" : "Lưu thẻ"}</span>
                               </button>
-                            )}
-                          </div>
+                            </div>
 
-                          <div style={{ marginTop: 4, fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-                            {vh.collocation_note}
-                          </div>
-                          {vh.example_en && (
-                            <div style={{ marginTop: 5, fontSize: "0.83rem", fontStyle: "italic", color: "var(--color-text-subtle)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                              <span>Ví dụ: "{vh.example_en}"</span>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-mono-md text-light-primary dark:text-dark-primary">
+                                {vh.en_suggestion}
+                              </span>
                               {ttsAvailable && (
                                 <button
                                   type="button"
-                                  className="btn btn-outline"
-                                  style={{ padding: "1px 6px", fontSize: "0.72rem" }}
-                                  title="Nghe câu ví dụ"
-                                  onClick={() => speakText(vh.example_en, { lang: ttsLang, rate: ttsRate })}
+                                  aria-label={`Nghe phát âm ${vh.en_suggestion}`}
+                                  onClick={() =>
+                                    speakText(vh.en_suggestion.split("/")[0], {
+                                      lang: ttsLang,
+                                      rate: ttsRate,
+                                    })
+                                  }
+                                  className="w-7 h-7 rounded-full flex items-center justify-center bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-primary dark:text-dark-primary hover:scale-105 transition-transform"
                                 >
-                                  <Volume2 size={12} aria-hidden="true" />
+                                  <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                                    volume_up
+                                  </span>
                                 </button>
                               )}
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
 
-                {activeHintTab === "grammar" && scaffoldingLevel === "full" && (
-                  <div>
-                    {lesson.grammar_hints.map((gh, i) => {
-                      const saveKey = `gram-${lesson.id}-${i}`;
-                      const isSaved = Boolean(savedHintKeys[saveKey]);
-                      return (
-                        <div key={i} className="grammar-card">
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <span className="badge badge-orange">{gh.grammar_point}</span>
-                            <Chips
-                              mode="single"
-                              size="sm"
-                              className={`ws-save-chip ${isSaved ? "ws-save-chip--saved" : ""}`}
-                              ariaLabel={`Lưu thẻ ${gh.grammar_point}`}
-                              value={isSaved ? saveKey : null}
-                              onChange={() => {
-                                if (!isSaved) {
+                            {vh.collocation_note && (
+                              <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                <strong>Cách ghép từ tự nhiên:</strong> {vh.collocation_note}
+                              </p>
+                            )}
+
+                            {vh.example_en && (
+                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                                <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface italic">
+                                  “{vh.example_en}”
+                                </p>
+                                {ttsAvailable && (
+                                  <button
+                                    type="button"
+                                    aria-label="Nghe câu ví dụ"
+                                    onClick={() =>
+                                      speakText(vh.example_en, { lang: ttsLang, rate: ttsRate })
+                                    }
+                                    className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-light-primary dark:text-dark-primary hover:bg-light-surface-container-lowest dark:hover:bg-dark-surface-container"
+                                  >
+                                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                                      volume_up
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {activeHintTab === "grammar" && scaffoldingLevel === "full" && (
+                    <div className="flex flex-col gap-gutter-sm">
+                      {lesson.grammar_hints.map((gh, i) => {
+                        const saveKey = `gram-${lesson.id}-${i}`;
+                        const isSaved = Boolean(savedHintKeys[saveKey]);
+                        return (
+                          <article
+                            key={i}
+                            className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-2"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                                {gh.grammar_point}
+                              </h3>
+                              <button
+                                type="button"
+                                disabled={isSaved}
+                                onClick={() =>
                                   handleQuickSaveHint(
                                     saveKey,
                                     gh.vi_trigger_sentence,
                                     gh.structure_frame,
                                     `${gh.grammar_point}: ${gh.usage_tip}`
-                                  );
+                                  )
                                 }
-                              }}
-                              items={[
-                                {
-                                  id: saveKey,
-                                  label: isSaved ? "Đã lưu" : "Lưu thẻ",
-                                  icon: isSaved ? (
-                                    <BookmarkCheck size={13} aria-hidden="true" />
-                                  ) : (
-                                    <BookmarkPlus size={13} aria-hidden="true" />
-                                  ),
-                                },
-                              ]}
-                            />
-                          </div>
-                          <div style={{ marginTop: 6, fontSize: "0.86rem", color: "var(--color-text-muted)" }}>
-                            Câu gốc: <em>"{gh.vi_trigger_sentence}"</em>
-                          </div>
-                          <code className="frame-code">{gh.structure_frame}</code>
-                          <div style={{ fontSize: "0.85rem", color: "var(--color-text)" }}>{gh.usage_tip}</div>
-                        </div>
-                      );
-                    })}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-label text-label-sm shrink-0 ${
+                                  isSaved
+                                    ? "bg-light-primary/15 dark:bg-dark-primary/15 border-light-primary/40 dark:border-dark-primary/40 text-light-primary dark:text-dark-primary"
+                                    : "bg-light-surface-container-lowest dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary"
+                                }`}
+                              >
+                                <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                                  {isSaved ? "bookmark_added" : "bookmark_add"}
+                                </span>
+                                <span>{isSaved ? "Đã lưu" : "Lưu thẻ"}</span>
+                              </button>
+                            </div>
+                            <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              <strong>Câu kích hoạt:</strong> “{gh.vi_trigger_sentence}”
+                            </p>
+                            <p className="font-mono text-mono-md text-light-primary dark:text-dark-primary bg-light-surface-container-lowest dark:bg-dark-surface-container p-2 rounded-sm">
+                              {gh.structure_frame}
+                            </p>
+                            <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                              <strong>Mẹo:</strong> {gh.usage_tip}
+                            </p>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </section>
+        </div>
+
+        {/* RIGHT COLUMN (7 cols): Editor, Steps, History & Evaluation */}
+        <div className="lg:col-span-7 flex flex-col gap-gutter-lg lg:sticky lg:top-20">
+          {/* 4. Translation Workspace & History Switch */}
+          <section
+            onPointerMove={handleGlowPointerMove}
+            className="glow-surface neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md"
+          >
+            {/* 2-Step Progress + Làm bài / Lịch sử Toggle */}
+            <header className="relative z-10 flex flex-wrap items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+              <div className="flex flex-wrap items-center gap-2 font-label text-label-sm">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border ${
+                    currentStep === 1
+                      ? "bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary border-light-primary/35 dark:border-dark-primary/45"
+                      : "bg-light-primary/15 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary border-light-primary/35 dark:border-dark-primary/45"
+                  }`}
+                >
+                  <span className="tabular-nums">1.</span> Dịch bài (Bản nháp)
+                </span>
+                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">→</span>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border ${
+                    currentStep === 2
+                      ? "bg-light-primary/15 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary border-light-primary/40 dark:border-dark-primary/45"
+                      : "bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant dark:border-dark-outline-variant"
+                  }`}
+                >
+                  <span className="tabular-nums">2.</span> Chấm điểm, Sửa bài &amp; Lưu thẻ
+                </span>
+              </div>
+
+              <div className="inline-flex p-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+                <button
+                  type="button"
+                  onClick={() => setRightPaneTab("editor")}
+                  className={`px-3 py-1 rounded-sm font-label text-label-sm transition-colors ${
+                    rightPaneTab === "editor"
+                      ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                      : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  }`}
+                >
+                  Làm bài
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightPaneTab("history")}
+                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-sm font-label text-label-sm transition-colors ${
+                    rightPaneTab === "history"
+                      ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                      : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                    history
+                  </span>
+                  <span>Lịch sử đã sửa ({lesson.attempts.length})</span>
+                </button>
+              </div>
+            </header>
+
+            {rightPaneTab === "history" ? (
+              <div className="relative z-10 flex flex-col gap-gutter-md">
+                {lesson.attempts.length === 0 ? (
+                  <div className="p-gutter-lg text-center font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Bài này chưa có lịch sử chấm nào. Hãy viết bản dịch và bấm Nộp bài để chấm điểm!
                   </div>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </section>
-
-        {/* RIGHT PANE: Translation Editor & D2R Feedback */}
-        <section className="card workspace-editor-sticky" style={{ padding: 22 }} aria-label="Không gian dịch và chấm lỗi D2R">
-          {/* Mode Switcher: Làm bài vs Lịch sử đã sửa -> LiquidTabs */}
-          <div className="ws-right-tabs-wrap">
-            <LiquidTabs
-              items={rightTabItems}
-              value={rightPaneTab}
-              onChange={(id) => setRightPaneTab(id as "editor" | "history")}
-              layoutId="workspace-right-tabs"
-              size="sm"
-              ariaLabel="Chế độ khung làm bài"
-            />
-          </div>
-
-          {rightPaneTab === "history" ? (
-            <div>
-              {lesson.attempts.length === 0 ? (
-                <div style={{ padding: 24, textAlign: "center", color: "var(--color-text-muted)", fontSize: "0.92rem" }}>
-                  Bài này chưa có lịch sử chấm nào. Hãy viết bản dịch và bấm Lượt 1 hoặc Lượt 2!
-                </div>
-              ) : (
-                <div className="ws-history-list">
-                  {[...lesson.attempts].reverse().map((att) => {
+                ) : (
+                  [...lesson.attempts].reverse().map((att) => {
                     const isSentence = Boolean(att.target_sentence?.trim());
                     return (
-                      <div
+                      <article
                         key={att.id}
-                        className={`ws-history-card ${att.round === 2 ? "ws-history-card--r2" : ""}`}
+                        className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-sm"
                       >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                            <span className={`badge ${att.round === 2 ? "badge-success" : "badge-yellow"}`}>
-                              {att.round === 2 ? "Lượt 2 • Hoàn thành" : "Lượt 1 • Chẩn đoán"}
+                        <header className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full font-label text-label-sm ${
+                                att.round === 2
+                                  ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                                  : "bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface"
+                              }`}
+                            >
+                              {att.round === 2 ? "Lượt 2 • Hoàn thành" : "Lượt 1 • Kiểm tra"}
                             </span>
-                            <span className="badge badge-orange">
+                            <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary font-label text-label-sm">
                               {isSentence ? "Từng câu" : "Cả đoạn"}
                             </span>
-                            {att.round === 2 && att.score_summary?.accuracy_score !== undefined && (
-                              <span className="badge badge-neutral">
-                                Acc {att.score_summary.accuracy_score} • Flu {att.score_summary.fluency_score}
-                              </span>
-                            )}
+                            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                              {new Date(att.created_at).toLocaleString("vi-VN")}
+                            </span>
                           </div>
-                          <span style={{ fontSize: "0.76rem", color: "var(--color-text-subtle)" }}>
-                            {new Date(att.created_at).toLocaleString("vi-VN")}
-                          </span>
-                        </div>
+
+                          <div className="flex flex-wrap items-center gap-2 font-label text-label-sm tabular-nums">
+                            {att.round === 2 && att.score_summary?.accuracy_score !== undefined && (
+                              <>
+                                <span className="text-light-primary dark:text-dark-primary">
+                                  Chính xác: {att.score_summary.accuracy_score}/100
+                                </span>
+                                <span className="text-light-tertiary dark:text-dark-tertiary">
+                                  Tự nhiên: {att.score_summary.fluency_score}/100
+                                </span>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isSentence) {
+                                  const idx = sentences.findIndex(
+                                    (s) => s.trim() === att.target_sentence?.trim()
+                                  );
+                                  if (idx >= 0) {
+                                    setFocusMode("sentence");
+                                    setActiveSentenceIdx(idx);
+                                  }
+                                } else {
+                                  setFocusMode("paragraph");
+                                }
+                                setDraftText(att.user_translation);
+                                setRightPaneTab("editor");
+                                showToast("Đã nạp lại bản dịch vào ô làm bài");
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high"
+                            >
+                              <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                                upload
+                              </span>
+                              <span>Nạp lại vào ô dịch</span>
+                            </button>
+                          </div>
+                        </header>
 
                         {isSentence && (
-                          <div style={{ fontSize: "0.84rem", color: "var(--color-text-muted)", marginBottom: 6 }}>
+                          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
                             <strong>Câu gốc:</strong> {att.target_sentence}
-                          </div>
+                          </p>
                         )}
 
-                        <div className="ws-history-box">
-                          <strong>Bản bạn đã dịch:</strong> {att.user_translation}
-                        </div>
+                        <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                          <strong>Bản dịch:</strong> “{att.user_translation}”
+                        </p>
 
                         {att.native_polish && (
-                          <div className="ws-history-box ws-history-box--amber">
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                              <strong>✨ Bản AI sửa:</strong>
+                          <div className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container p-2.5 border border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-col gap-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <strong className="font-label text-label-sm text-light-primary dark:text-dark-primary">
+                                Bản đã sửa:
+                              </strong>
                               {ttsAvailable && (
                                 <button
                                   type="button"
-                                  className="btn btn-outline"
-                                  style={{ padding: "2px 7px", fontSize: "0.72rem" }}
-                                  onClick={() => speakText(att.native_polish || "", { lang: ttsLang, rate: ttsRate })}
+                                  onClick={() =>
+                                    speakText(att.native_polish || "", { lang: ttsLang, rate: ttsRate })
+                                  }
+                                  className="px-2 py-0.5 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
                                 >
-                                  <Volume2 size={12} aria-hidden="true" /> Nghe
+                                  Nghe
                                 </button>
                               )}
                             </div>
@@ -904,6 +1012,7 @@ export function WorkspacePage({
                               lessonId={lesson.id}
                               savedCards={savedFlashcards}
                               vocabHints={lesson.vocab_hints}
+                              viContext={att.target_sentence || lesson.raw_text}
                               onSaveCard={handleSaveSolutionFlashcard}
                               compact
                             />
@@ -911,28 +1020,37 @@ export function WorkspacePage({
                         )}
 
                         {att.reference_translation && (
-                          <div className="ws-history-box ws-history-box--dashed">
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                              <strong>📖 Bản dịch mẫu:</strong>
+                          <div className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container p-2.5 border border-dashed border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <strong className="font-label text-label-sm text-light-secondary dark:text-dark-secondary">
+                                Bản mẫu:
+                              </strong>
                               {ttsAvailable && !att.reference_translation.startsWith("[Chế độ Offline]") && (
                                 <button
                                   type="button"
-                                  className="btn btn-outline"
-                                  style={{ padding: "2px 7px", fontSize: "0.72rem" }}
-                                  onClick={() => speakText(att.reference_translation || "", { lang: ttsLang, rate: ttsRate })}
+                                  onClick={() =>
+                                    speakText(att.reference_translation || "", {
+                                      lang: ttsLang,
+                                      rate: ttsRate,
+                                    })
+                                  }
+                                  className="px-2 py-0.5 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-sm text-light-on-surface dark:text-dark-on-surface"
                                 >
-                                  <Volume2 size={12} aria-hidden="true" /> Nghe
+                                  Nghe
                                 </button>
                               )}
                             </div>
                             {att.reference_translation.startsWith("[Chế độ Offline]") ? (
-                              att.reference_translation
+                              <span className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                {att.reference_translation}
+                              </span>
                             ) : (
                               <SolutionVocabText
                                 text={att.reference_translation}
                                 lessonId={lesson.id}
                                 savedCards={savedFlashcards}
                                 vocabHints={lesson.vocab_hints}
+                                viContext={att.target_sentence || lesson.raw_text}
                                 onSaveCard={handleSaveSolutionFlashcard}
                                 compact
                               />
@@ -941,432 +1059,456 @@ export function WorkspacePage({
                         )}
 
                         {att.mqm_errors.length > 0 && (
-                          <div style={{ fontSize: "0.83rem", color: "var(--color-text-muted)", marginBottom: 8 }}>
-                            <strong>Lỗi MQM ({att.mqm_errors.length}):</strong>{" "}
+                          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            <strong>Góp ý sửa ({att.mqm_errors.length}):</strong>{" "}
                             {att.mqm_errors.map((e) => e.span_error).join(" • ")}
-                          </div>
+                          </p>
                         )}
-
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+            ) : (
+              <div className="relative z-10 flex flex-col gap-gutter-md">
+                {/* Audio Controls Bar */}
+                {ttsAvailable && (
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Giọng đọc &amp; Đọc nhại theo:
+                      </span>
+                      <div className="inline-flex rounded-sm overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant">
                         <button
                           type="button"
-                          className="btn btn-outline"
-                          style={{ padding: "4px 10px", fontSize: "0.78rem" }}
-                          onClick={() => {
-                            if (isSentence) {
-                              const idx = sentences.findIndex((s) => s.trim() === att.target_sentence?.trim());
-                              if (idx >= 0) {
-                                setFocusMode("sentence");
-                                setActiveSentenceIdx(idx);
-                              }
-                            } else {
-                              setFocusMode("paragraph");
-                            }
-                            setDraftText(att.user_translation);
-                            setRightPaneTab("editor");
-                          }}
+                          onClick={() => setTtsLang("en-US")}
+                          className={`px-2.5 py-1 font-label text-label-sm transition-colors ${
+                            ttsLang === "en-US"
+                              ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                              : "bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                          }`}
                         >
-                          Nạp lại vào ô dịch để sửa tiếp
+                          Giọng Anh - Mỹ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTtsLang("en-GB")}
+                          className={`px-2.5 py-1 font-label text-label-sm transition-colors ${
+                            ttsLang === "en-GB"
+                              ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                              : "bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                          }`}
+                        >
+                          Giọng Anh - Anh
                         </button>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ) : (
-            <>
-              {/* 2-Step Stepper */}
-              <div className="stepper" style={{ gridTemplateColumns: "1fr 1fr" }} aria-label="Tiến trình làm bài">
-                <div className={`step-item ${currentStep === 1 ? "active" : "done"}`}>
-                  <span>1. Dịch bài (Draft)</span>
-                </div>
-                <div className={`step-item ${currentStep === 2 ? "active" : ""}`}>
-                  <span>2. AI Chấm, Sửa & Thẻ Anki</span>
-                </div>
-              </div>
+                    </div>
 
-              <div className="form-field">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <label htmlFor="translation-input" className="form-label">
-                    {focusMode === "sentence"
-                      ? `Đang chấm riêng Câu ${Math.min(activeSentenceIdx + 1, sentences.length)} / ${sentences.length}`
-                      : "Bản dịch tiếng Anh của bạn (Lượt 1 chẩn đoán → Lượt 2 AI sửa & mở bản mẫu)"}
-                  </label>
-                </div>
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="speed-range"
+                        className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                      >
+                        Tốc độ:
+                      </label>
+                      <input
+                        id="speed-range"
+                        type="range"
+                        min={0.7}
+                        max={1.3}
+                        step={0.1}
+                        value={ttsRate}
+                        onChange={(e) => setTtsRate(parseFloat(e.target.value))}
+                        className="w-24 accent-light-primary dark:accent-dark-primary"
+                      />
+                      <span className="font-mono text-label-sm text-light-primary dark:text-dark-primary tabular-nums w-9">
+                        {ttsRate.toFixed(1)}x
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {focusMode === "sentence" && sentences[activeSentenceIdx] && (
-                  <div className="ws-sentence-prompt">
-                    <strong>Câu gốc:</strong> {sentences[activeSentenceIdx]}
+                  <div className="p-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-primary/30 dark:border-dark-primary/35 font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                    <strong className="text-light-primary dark:text-dark-primary">Câu gốc đang dịch:</strong>{" "}
+                    {sentences[activeSentenceIdx]}
                   </div>
                 )}
 
-                <PromptComposer
-                  id="translation-input"
-                  value={draftText}
-                  onChange={handleDraftChange}
-                  onSubmit={handleRound2Submit}
-                  placeholder="Hãy viết bản dịch tiếng Anh của bạn tại đây. Đừng ngại mắc lỗi ở Lượt 1 — AI sẽ chỉ ra vị trí cần cải thiện để bạn tự sửa lại ở Lượt 2..."
-                  submitting={submitting}
-                  submitLabel={submitting ? "Đang chấm & sửa bài..." : "Nộp bài: AI Chấm, Sửa & Tạo thẻ Anki"}
-                  minRows={7}
-                  ariaLabel={
-                    focusMode === "sentence"
-                      ? `Đang chấm riêng Câu ${Math.min(activeSentenceIdx + 1, sentences.length)} / ${sentences.length}`
-                      : "Bản dịch tiếng Anh của bạn"
-                  }
-                  leftActions={
-                    ttsAvailable ? (
+                {/* English Translation Textarea */}
+                <div className="flex flex-col gap-gutter-xs">
+                  <label
+                    htmlFor="translation-input"
+                    className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    {focusMode === "sentence"
+                      ? `Bản dịch tiếng Anh của bạn (Câu ${Math.min(activeSentenceIdx + 1, sentences.length)} / ${sentences.length}):`
+                      : "Bản dịch tiếng Anh của bạn (Cả đoạn văn):"}
+                  </label>
+                  <textarea
+                    id="translation-input"
+                    rows={5}
+                    value={draftText}
+                    onChange={(e) => handleDraftChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                        e.preventDefault();
+                        handleRound2Submit();
+                      }
+                    }}
+                    placeholder="Nhập bản dịch tiếng Anh tự nhiên của bạn tại đây (bấm Ctrl + Enter để nộp nhanh)..."
+                    className="w-full rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md font-body text-body-lg text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary dark:focus:ring-dark-primary"
+                  />
+                </div>
+
+                {/* Editor Footer */}
+                <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                  <div className="flex flex-wrap items-center gap-gutter-md font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                    <span>
+                      {enWordCount} từ · {draftText.length} ký tự
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-light-primary dark:text-dark-primary">
+                      <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                        check_circle
+                      </span>
+                      Đã lưu nháp tự động
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-gutter-sm w-full sm:w-auto">
+                    {ttsAvailable && (
                       <button
                         type="button"
-                        className={`btn ${isSpeakingDraft ? "btn-danger-outline" : "btn-amber"}`}
-                        style={{ padding: "5px 11px", fontSize: "0.8rem" }}
                         disabled={!draftText.trim() && !isSpeakingDraft}
-                        onClick={handleToggleSpeakDraft}
+                        onClick={(e) => {
+                          spawnNeonRipple(e);
+                          handleToggleSpeak("draft", draftText);
+                        }}
+                        className="ripple-host inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-sm transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95 disabled:opacity-50 w-full sm:w-auto"
                       >
-                        {isSpeakingDraft ? (
-                          <Square size={13} aria-hidden="true" />
-                        ) : (
-                          <Volume2 size={14} aria-hidden="true" />
-                        )}
+                        <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                          {isSpeakingDraft ? "stop" : "volume_up"}
+                        </span>
                         <span>{isSpeakingDraft ? "Dừng đọc" : "Nghe bản dịch"}</span>
                       </button>
-                    ) : undefined
-                  }
-                  rightActions={<span className="ws-shortcut-hint">Ctrl + Enter</span>}
-                  footerInfo={
-                    <span>
-                      {enWordCount} từ tiếng Anh • {draftText.length} ký tự • Tự động lưu nháp
-                    </span>
-                  }
-                />
-              </div>
+                    )}
 
-              {/* Feature 1: TTS & Shadowing Bar with SlingSlider */}
-              {ttsAvailable && (
-                <div className="ws-tts-bar" aria-label="Nghe và luyện nói theo bài dịch">
-                  <div className="ws-tts-top">
-                    <div className="ws-tts-title">
-                      <Volume2 size={16} color="var(--color-primary)" aria-hidden="true" />
-                      <span>Nghe & Shadowing:</span>
-                    </div>
-
-                    <Chips
-                      mode="single"
-                      size="sm"
-                      ariaLabel="Giọng đọc tiếng Anh"
-                      value={ttsLang}
-                      onChange={(val) => {
-                        if (val === "en-US" || val === "en-GB") setTtsLang(val);
+                    <button
+                      type="button"
+                      disabled={submitting || !draftText.trim()}
+                      onClick={(e) => {
+                        spawnNeonRipple(e);
+                        handleRound2Submit();
                       }}
-                      items={ttsLangChipItems}
-                    />
-                  </div>
-
-                  <div className="ws-tts-slider-wrap">
-                    <SlingSlider
-                      min={0.7}
-                      max={1.3}
-                      step={0.1}
-                      value={ttsRate}
-                      onChange={setTtsRate}
-                      formatValue={(v) => `${v.toFixed(1)}x`}
-                      label="Tốc độ đọc"
-                      ariaLabel="Tốc độ đọc tiếng Anh"
-                      compact
-                    />
+                      className="ripple-host btn-neon-primary inline-flex items-center justify-center gap-1.5 px-gutter-lg py-2.5 rounded-md bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg shadow-md transition-transform duration-state-change hover:-translate-y-0.5 active:scale-95 disabled:opacity-55 w-full sm:w-auto"
+                    >
+                      <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                        {submitting ? "hourglass_top" : "send"}
+                      </span>
+                      <span>{submitting ? "Đang chấm & sửa bài..." : "Nộp bài để chấm điểm"}</span>
+                    </button>
                   </div>
                 </div>
-              )}
 
-              {errorMsg && (
-                <div role="alert" className="ws-error-banner">
-                  <AlertTriangle size={17} aria-hidden="true" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-
-              {/* Evaluation & Anki Cards with Hugging Cat */}
-              <AnimatePresence initial={false}>
-                {round2Result && (
-                  <motion.div
-                    key={`round2-${lesson.id}-${focusMode}-${activeSentenceIdx}`}
-                    className="evaluation-cat-frame"
-                    initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
-                    transition={reduced ? { duration: 0 } : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container px-4 py-2.5 font-label text-label-sm flex items-center gap-2"
                   >
-                    <HuggingFrameCat />
-                    <div className="evaluation-cat-box">
-                      <div className="ws-round2-stack">
-                        {/* Score Summary TaskCard */}
-                        <TaskCard
-                          title="Kết quả đánh giá & Gợi ý sửa"
-                          subtitle={round2Result.score.summary || undefined}
-                          icon={<Award size={18} aria-hidden="true" />}
-                          kpiValue={round2Result.score.accuracy_score ?? 85}
-                          kpiUnit="/ 100 Accuracy"
-                          badge={`${round2Result.score.major_count ?? 0} Major • ${round2Result.score.minor_count ?? 0} Minor`}
-                          badgeTone={(round2Result.score.major_count ?? 0) > 0 ? "amber" : "green"}
-                          progress={{
-                            value: avgScore,
-                            max: 100,
-                            label: "Tổng quan chất lượng bản dịch",
-                          }}
-                        >
-                          {round2Result.fromParagraph && (
-                            <div className="ws-sync-note">
-                              <Volume2 size={14} aria-hidden="true" />
-                              <span>
-                                Đồng bộ từ kết quả Cả đoạn — sẵn sàng nghe phát âm & shadowing từng câu
-                                {round2Result.alignmentExact === false
-                                  ? " (ghép câu tương đối do số câu EN/VI khác nhau)"
-                                  : ""}
-                              </span>
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      error
+                    </span>
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 5. Evaluation Results */}
+          <AnimatePresence initial={false}>
+            {rightPaneTab === "editor" && round2Result && (
+              <motion.section
+                ref={evalPanelRef}
+                key={`round2-${lesson.id}-${focusMode}-${activeSentenceIdx}`}
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
+                transition={reduced ? { duration: 0 } : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                className="xmas-bright-box rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md"
+              >
+                <header className="flex flex-wrap items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-10 h-10 rounded-lg bg-light-primary/15 dark:bg-dark-primary/15 border border-light-primary/30 dark:border-dark-primary/40 flex items-center justify-center text-light-primary dark:text-dark-primary shrink-0">
+                      <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                        workspace_premium
+                      </span>
+                    </div>
+                    <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                      Đánh giá &amp; Sửa bài
+                    </h2>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 font-label text-label-sm tabular-nums">
+                    <span className="px-3 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary">
+                      Chính xác: {round2Result.score.accuracy_score ?? 85}/100
+                    </span>
+                    <span className="px-3 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-tertiary dark:text-dark-tertiary">
+                      Tự nhiên: {round2Result.score.fluency_score ?? 85}/100
+                    </span>
+                    <span className="px-3 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {round2Result.score.major_count ?? 0} lỗi nặng ·{" "}
+                      {round2Result.score.minor_count ?? 0} lỗi nhẹ
+                    </span>
+                  </div>
+                </header>
+
+                {round2Result.fromParagraph && (
+                  <p className="font-label text-label-sm text-light-primary dark:text-dark-primary flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      volume_up
+                    </span>
+                    <span>
+                      Đồng bộ từ kết quả Cả đoạn — sẵn sàng nghe phát âm &amp; đọc nhại từng câu
+                      {round2Result.alignmentExact === false
+                        ? " (ghép câu tương đối do số câu Anh/Việt khác nhau)"
+                        : ""}
+                    </span>
+                  </p>
+                )}
+
+                {round2Result.score.summary && (
+                  <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    <strong>Nhận xét:</strong> {round2Result.score.summary}
+                  </p>
+                )}
+
+                {/* Polished + Model Comparison Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                  {round2Result.native_polish && (
+                    <article className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col justify-between gap-gutter-sm">
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label text-label-sm text-light-primary dark:text-dark-primary">
+                            Bản sửa &amp; trau chuốt
+                          </span>
+                          {ttsAvailable && (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSpeak("polish", round2Result.native_polish)}
+                                className="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-label text-label-sm"
+                              >
+                                {speakingTarget === "polish" ? "Dừng" : "Nghe"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleToggleSpeak("polish", round2Result.native_polish, 0.8)
+                                }
+                                className="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary font-label text-label-sm tabular-nums"
+                              >
+                                0.8x
+                              </button>
                             </div>
                           )}
+                        </div>
+                        <SolutionVocabText
+                          text={round2Result.native_polish}
+                          lessonId={lesson.id}
+                          savedCards={savedFlashcards}
+                          vocabHints={lesson.vocab_hints}
+                          viContext={
+                            focusMode === "sentence" ? sentences[activeSentenceIdx] : lesson.raw_text
+                          }
+                          onSaveCard={handleSaveSolutionFlashcard}
+                        />
+                      </div>
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Bấm vào từ hoặc cụm hay để lưu thẻ nhớ
+                      </span>
+                    </article>
+                  )}
 
-                          <div className="ws-score-grid">
-                            <div className="ws-score-tile">
-                              <div className="ws-score-label">Accuracy</div>
-                              <strong className="ws-score-value">
-                                {round2Result.score.accuracy_score ?? 85}/100
-                              </strong>
-                            </div>
-                            <div className="ws-score-tile">
-                              <div className="ws-score-label">Fluency</div>
-                              <strong className="ws-score-value ws-score-value--amber">
-                                {round2Result.score.fluency_score ?? 85}/100
-                              </strong>
-                            </div>
-                            <div className="ws-score-tile">
-                              <div className="ws-score-label">Lỗi còn lại</div>
-                              <strong className="ws-score-value ws-score-value--err">
-                                {round2Result.score.major_count ?? 0} Major • {round2Result.score.minor_count ?? 0} Minor
-                              </strong>
-                            </div>
-                          </div>
-                        </TaskCard>
-
-                        {/* AI Polish on User's Own Draft */}
-                        {round2Result.native_polish && (
-                          <TaskCard
-                            title="Bản AI sửa & trau chuốt từ bài viết của bạn"
-                            icon={<Sparkles size={17} aria-hidden="true" />}
-                            badge="Native Polish"
-                            badgeTone="orange"
-                            collapsible
-                            headerAction={
-                              ttsAvailable ? (
-                                <div className="ws-tts-actions">
-                                  {focusMode === "sentence" && (
-                                    <button
-                                      type="button"
-                                      className="btn btn-amber"
-                                      style={{ padding: "3px 8px", fontSize: "0.74rem" }}
-                                      title="Nghe chậm 0.8x để shadowing"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleToggleSpeak("polish", round2Result.native_polish, 0.8);
-                                      }}
-                                    >
-                                      <Volume2 size={12} aria-hidden="true" />
-                                      <span>0.8x</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className={`btn ${speakingTarget === "polish" ? "btn-danger-outline" : "btn-outline"}`}
-                                    style={{ padding: "3px 9px", fontSize: "0.76rem" }}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleToggleSpeak("polish", round2Result.native_polish);
-                                    }}
-                                  >
-                                    {speakingTarget === "polish" ? (
-                                      <Square size={12} aria-hidden="true" />
-                                    ) : (
-                                      <Volume2 size={13} aria-hidden="true" />
-                                    )}
-                                    <span>{speakingTarget === "polish" ? "Dừng" : "Nghe"}</span>
-                                  </button>
-                                </div>
-                              ) : undefined
-                            }
-                          >
-                            <SolutionVocabText
-                              text={round2Result.native_polish}
-                              lessonId={lesson.id}
-                              savedCards={savedFlashcards}
-                              vocabHints={lesson.vocab_hints}
-                              onSaveCard={handleSaveSolutionFlashcard}
-                            />
-                          </TaskCard>
-                        )}
-
-                        {/* Natural Reference Translation */}
-                        {round2Result.reference_translation && (
-                          <TaskCard
-                            title="Bản dịch mẫu tự nhiên"
-                            subtitle="Tham khảo đối chiếu"
-                            icon={<BookOpen size={17} aria-hidden="true" />}
-                            badge="Reference"
-                            badgeTone="amber"
-                            collapsible
-                            headerAction={
-                              ttsAvailable &&
-                              !round2Result.reference_translation.startsWith("[Chế độ Offline]") ? (
-                                <div className="ws-tts-actions">
-                                  {focusMode === "sentence" && (
-                                    <button
-                                      type="button"
-                                      className="btn btn-amber"
-                                      style={{ padding: "3px 8px", fontSize: "0.74rem" }}
-                                      title="Nghe chậm 0.8x để shadowing"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleToggleSpeak("reference", round2Result.reference_translation, 0.8);
-                                      }}
-                                    >
-                                      <Volume2 size={12} aria-hidden="true" />
-                                      <span>0.8x</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className={`btn ${speakingTarget === "reference" ? "btn-danger-outline" : "btn-outline"}`}
-                                    style={{ padding: "3px 9px", fontSize: "0.76rem" }}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleToggleSpeak("reference", round2Result.reference_translation);
-                                    }}
-                                  >
-                                    {speakingTarget === "reference" ? (
-                                      <Square size={12} aria-hidden="true" />
-                                    ) : (
-                                      <Volume2 size={13} aria-hidden="true" />
-                                    )}
-                                    <span>{speakingTarget === "reference" ? "Dừng" : "Nghe"}</span>
-                                  </button>
-                                </div>
-                              ) : undefined
-                            }
-                          >
-                            {round2Result.reference_translation.startsWith("[Chế độ Offline]") ? (
-                              <div className="ws-result-prose">{round2Result.reference_translation}</div>
-                            ) : (
-                              <SolutionVocabText
-                                text={round2Result.reference_translation}
-                                lessonId={lesson.id}
-                                savedCards={savedFlashcards}
-                                vocabHints={lesson.vocab_hints}
-                                onSaveCard={handleSaveSolutionFlashcard}
-                              />
-                            )}
-                          </TaskCard>
-                        )}
-
-                        {/* MQM Remaining Errors */}
-                        {round2Result.remaining_errors.length > 0 && (
-                          <TaskCard
-                            title="Điểm bạn có thể tự trau chuốt thêm"
-                            icon={<AlertTriangle size={17} aria-hidden="true" />}
-                            badge={`${round2Result.remaining_errors.length} gợi ý`}
-                            badgeTone="amber"
-                            collapsible
-                          >
-                            <div className="ws-mqm-list">
-                              {round2Result.remaining_errors.map((err, i) => (
-                                <div key={i} className="ws-mqm-item">
-                                  <strong>{err.span_error}</strong> ({err.category} • {err.severity}):{" "}
-                                  {err.hint_to_fix}
-                                </div>
-                              ))}
-                            </div>
-                          </TaskCard>
-                        )}
-
-                        {/* Saved Anki Cards */}
-                        {round2Result.saved_cards.length > 0 && (
-                          <TaskCard
-                            title={`Thẻ Anki L1 → L2 vừa trích xuất (${round2Result.saved_cards.length})`}
-                            icon={<Layers size={17} aria-hidden="true" />}
-                            badge="FSRS"
-                            badgeTone="green"
-                          >
-                            <div className="ws-anki-actions">
-                              <button
-                                type="button"
-                                className="btn btn-primary"
-                                style={{ padding: "6px 12px", fontSize: "0.84rem" }}
-                                onClick={() => handleSyncCards(round2Result.saved_cards.map((c) => c.id))}
-                              >
-                                <UploadCloud size={15} aria-hidden="true" />
-                                <span>Đẩy sang Anki (FSRS)</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-outline"
-                                style={{ padding: "6px 12px", fontSize: "0.84rem" }}
-                                onClick={onGoToFlashcards}
-                              >
-                                Mở kho thẻ
-                              </button>
-                            </div>
-
-                            {syncMessage && (
-                              <div
-                                style={{
-                                  fontSize: "0.86rem",
-                                  marginBottom: 8,
-                                  color: "var(--color-primary-hover)",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {syncMessage}
+                  {round2Result.reference_translation && (
+                    <article className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col justify-between gap-gutter-sm">
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label text-label-sm text-light-secondary dark:text-dark-secondary">
+                            Bản dịch mẫu tự nhiên
+                          </span>
+                          {ttsAvailable &&
+                            !round2Result.reference_translation.startsWith("[Chế độ Offline]") && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleSpeak("reference", round2Result.reference_translation)
+                                  }
+                                  className="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-label text-label-sm"
+                                >
+                                  {speakingTarget === "reference" ? "Dừng" : "Nghe"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleSpeak(
+                                      "reference",
+                                      round2Result.reference_translation,
+                                      0.8
+                                    )
+                                  }
+                                  className="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary font-label text-label-sm tabular-nums"
+                                >
+                                  0.8x
+                                </button>
                               </div>
                             )}
-
-                            <div className="ws-anki-list">
-                              {round2Result.saved_cards.map((card) => (
-                                <div key={card.id} className="ws-anki-card">
-                                  <div>
-                                    <strong>Mặt trước (VI):</strong> {card.front_vi}
-                                  </div>
-                                  <div className="ws-anki-back">
-                                    <strong>Mặt sau (EN):</strong> {card.back_en}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </TaskCard>
-                        )}
-
-                        {round2Result.saved_cards.length === 0 && (
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 8,
-                              color: "var(--color-success)",
-                              fontSize: "0.9rem",
-                            }}
-                          >
-                            <CheckCircle2 size={17} aria-hidden="true" />
-                            <span>
-                              Bài học đã hoàn thành. Xem lại toàn bộ thẻ đã lưu tại tab Ôn Tập & Anki.
-                            </span>
-                          </div>
+                        </div>
+                        {round2Result.reference_translation.startsWith("[Chế độ Offline]") ? (
+                          <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                            {round2Result.reference_translation}
+                          </p>
+                        ) : (
+                          <SolutionVocabText
+                            text={round2Result.reference_translation}
+                            lessonId={lesson.id}
+                            savedCards={savedFlashcards}
+                            vocabHints={lesson.vocab_hints}
+                            viContext={
+                              focusMode === "sentence"
+                                ? sentences[activeSentenceIdx]
+                                : lesson.raw_text
+                            }
+                            onSaveCard={handleSaveSolutionFlashcard}
+                          />
                         )}
                       </div>
+                      <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Bấm vào từ vựng để lưu vào kho ôn tập
+                      </span>
+                    </article>
+                  )}
+                </div>
+
+                {/* Errors List */}
+                {round2Result.remaining_errors.length > 0 && (
+                  <div className="flex flex-col gap-gutter-xs">
+                    <h3 className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                      Điểm cần cải thiện ({round2Result.remaining_errors.length})
+                    </h3>
+                    <div className="flex flex-col gap-2">
+                      {round2Result.remaining_errors.map((err, i) => {
+                        const sev = formatFriendlySeverity(err.severity);
+                        return (
+                          <div
+                            key={i}
+                            className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3 flex flex-wrap items-center gap-2"
+                          >
+                            <span
+                              className={`px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-sm ${
+                                sev.isMajor
+                                  ? "text-light-secondary dark:text-dark-secondary"
+                                  : "text-light-tertiary dark:text-dark-tertiary"
+                              }`}
+                            >
+                              {sev.label} · {formatFriendlyErrorCategory(err.category)}
+                            </span>
+                            <span className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                              <strong>“{err.span_error}”</strong> → {err.hint_to_fix}
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
-                  </motion.div>
+                  </div>
                 )}
-              </AnimatePresence>
-            </>
-          )}
-        </section>
+
+                {/* Extracted Flashcards */}
+                {round2Result.saved_cards.length > 0 ? (
+                  <div className="flex flex-col gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant dark:border-dark-outline-variant">
+                    <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                      <h3 className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                        Thẻ từ vựng Việt → Anh vừa trích xuất ({round2Result.saved_cards.length} thẻ)
+                      </h3>
+                      <div className="flex items-center gap-gutter-sm">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            spawnNeonRipple(e);
+                            handleSyncCards(round2Result.saved_cards.map((c) => c.id));
+                          }}
+                          className="ripple-host btn-neon-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-sm shadow-sm"
+                        >
+                          <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                            style
+                          </span>
+                          <span>Đẩy sang Anki</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onGoToFlashcards}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-sm"
+                        >
+                          <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                            folder_open
+                          </span>
+                          <span>Mở kho thẻ</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {syncMessage && (
+                      <p className="font-label text-label-sm text-light-primary dark:text-dark-primary">
+                        {syncMessage}
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                      {round2Result.saved_cards.map((card) => (
+                        <div
+                          key={card.id}
+                          className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3 flex flex-col gap-1"
+                        >
+                          <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            Mặt trước (Tiếng Việt): {card.front_vi}
+                          </span>
+                          <span className="font-mono text-mono-md text-light-primary dark:text-dark-primary">
+                            Mặt sau (Tiếng Anh): {card.back_en}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="font-label text-label-sm text-light-primary dark:text-dark-primary flex items-center gap-1.5 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                      check_circle
+                    </span>
+                    <span>
+                      Bài học đã hoàn thành. Xem lại toàn bộ thẻ đã lưu tại mục Ôn Tập &amp; Thẻ Nhớ.
+                    </span>
+                  </p>
+                )}
+              </motion.section>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
+
+      {/* Subtle Toast Feedback */}
+      {toastMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-lg bg-light-inverse-surface dark:bg-dark-inverse-surface text-light-inverse-on-surface dark:text-dark-inverse-on-surface font-label text-label-sm shadow-lg flex items-center gap-2"
+        >
+          <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+            check_circle
+          </span>
+          <span>{toastMsg}</span>
+        </div>
+      )}
     </div>
   );
 }

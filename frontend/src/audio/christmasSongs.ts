@@ -76,6 +76,13 @@ export const UPBEAT_CHRISTMAS_SONGS: readonly ChristmasSong[] = [
     src: "/audio/christmas/12-i-saw-mommy-kissing-santa-claus.mp3",
     durationSec: 181,
   },
+  {
+    id: "dau-lai-vao-day",
+    title: "Đâu Lại Vào Đấy",
+    artist: "Bùi Công Nam, Anh Tú, Lâm Bảo Ngọc (XHTDRLX3)",
+    src: "/audio/christmas/19-dau-lai-vao-day.m4a",
+    durationSec: 249,
+  },
 ];
 
 export const BALLAD_CHRISTMAS_SONGS: readonly ChristmasSong[] = [

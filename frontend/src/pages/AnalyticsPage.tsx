@@ -1,38 +1,50 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import {
-  AlertTriangle,
-  Award,
-  BarChart3,
-  BookOpenCheck,
-  CheckCircle2,
-  Info,
-  Layers,
-  Target,
-  TrendingUp,
-} from "lucide-react";
 import { api } from "../api/client";
-import { CheeringCat } from "../components/CartoonCats";
-import { TaskCard } from "../components/pin-ui";
 import type { AnalyticsData } from "../types";
+import {
+  handleGlowPointerMove,
+  handleTiltPointerLeave,
+  handleTiltPointerMove,
+  spawnNeonRipple,
+} from "../utils/interactiveEffects";
 
 const BAR_EASE = [0.22, 1, 0.36, 1] as const;
+
+type ErrorSeverityFilter = "all" | "major" | "minor";
+
+function mapFriendlyCategory(category: string): string {
+  const lower = category.toLowerCase();
+  if (lower.includes("accuracy")) return "Sai / thiếu nghĩa";
+  if (lower.includes("fluency") || lower.includes("style")) return "Cách chọn từ & văn phong";
+  return category;
+}
 
 export function AnalyticsPage() {
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorFilter, setErrorFilter] = useState<ErrorSeverityFilter>("all");
   const reducedMotion = useReducedMotion() ?? false;
 
   useEffect(() => {
     api
       .getAnalytics()
       .then(setData)
+      .catch(() => setData(null))
       .finally(() => setLoading(false));
   }, []);
 
+  const filteredErrors = useMemo(() => {
+    if (!data) return [];
+    if (errorFilter === "all") return data.recent_errors;
+    return data.recent_errors.filter(
+      (err) => err.severity.toLowerCase() === errorFilter
+    );
+  }, [data, errorFilter]);
+
   if (loading) {
     return (
-      <div className="card" style={{ padding: 32, textAlign: "center", color: "var(--color-text-muted)" }}>
+      <div className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-xl text-center font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
         Đang tải thống kê học tập...
       </div>
     );
@@ -40,243 +52,359 @@ export function AnalyticsPage() {
 
   if (!data) {
     return (
-      <div className="card" style={{ padding: 32, textAlign: "center", color: "var(--color-danger)" }}>
-        Không thể tải dữ liệu thống kê.
+      <div className="rounded-xl bg-light-error-container dark:bg-dark-error-container border border-light-error/30 dark:border-dark-error/40 p-gutter-xl text-center font-label text-label-lg text-light-on-error-container dark:text-dark-on-error-container">
+        Không thể tải dữ liệu thống kê lúc này.
       </div>
     );
   }
 
   const totalCatErrors = data.error_breakdown.accuracy + data.error_breakdown.fluency;
-  const accErrPct = totalCatErrors ? Math.round((data.error_breakdown.accuracy / totalCatErrors) * 100) : 0;
+  const accErrPct = totalCatErrors
+    ? Math.round((data.error_breakdown.accuracy / totalCatErrors) * 100)
+    : 0;
   const fluErrPct = totalCatErrors ? 100 - accErrPct : 0;
 
   const totalSevErrors = data.error_breakdown.major + data.error_breakdown.minor;
-  const majorPct = totalSevErrors ? Math.round((data.error_breakdown.major / totalSevErrors) * 100) : 0;
+  const majorPct = totalSevErrors
+    ? Math.round((data.error_breakdown.major / totalSevErrors) * 100)
+    : 0;
   const minorPct = totalSevErrors ? 100 - majorPct : 0;
 
-  const lessonComplete = data.total_lessons > 0 && data.completed_lessons >= data.total_lessons;
-  const accuracyTone = data.avg_accuracy >= 85 ? "green" : data.avg_accuracy >= 70 ? "orange" : "amber";
-  const fluencyTone = data.avg_fluency >= 85 ? "green" : data.avg_fluency >= 70 ? "amber" : "orange";
-  const barTransition = reducedMotion ? { duration: 0 } : { duration: 0.55, ease: BAR_EASE };
+  const completionPct =
+    data.total_lessons > 0
+      ? Math.round((data.completed_lessons / data.total_lessons) * 100)
+      : 0;
+
+  const accuracyLabel =
+    data.avg_accuracy >= 85
+      ? "Mức độ: Rất chính xác"
+      : data.avg_accuracy >= 70
+        ? "Mức độ: Khá tốt"
+        : "Mức độ: Đang rèn luyện";
+
+  const fluencyLabel =
+    data.avg_fluency >= 85
+      ? "Mức độ: Tự nhiên tốt"
+      : data.avg_fluency >= 70
+        ? "Mức độ: Ổn định"
+        : "Mức độ: Đang rèn luyện";
+
+  const barTransition = reducedMotion
+    ? { duration: 0 }
+    : { duration: 0.55, ease: BAR_EASE };
+
+  const majorCount = data.recent_errors.filter(
+    (e) => e.severity.toLowerCase() === "major"
+  ).length;
+  const minorCount = data.recent_errors.length - majorCount;
 
   return (
-    <div style={{ display: "grid", gap: 20 }}>
-      {/* Header */}
+    <div className="flex flex-col gap-gutter-lg">
+      {/* Page Header */}
       <section
-        className="card"
-        style={{
-          padding: 20,
-          display: "flex",
-          alignItems: "center",
-          gap: 14,
-          background: "var(--color-mascot-bg)",
-          borderColor: "var(--color-primary-border)",
-        }}
+        onPointerMove={handleGlowPointerMove}
+        className="neon-hero-panel glow-surface rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md"
       >
-        <CheeringCat />
-        <div>
-          <h1 style={{ fontSize: "1.25rem", margin: "0 0 4px", display: "flex", alignItems: "center", gap: 8 }}>
-            <BarChart3 size={21} color="var(--color-primary)" aria-hidden="true" />
-            <span>Thống Kê Tiến Bộ & Sổ Tay Lỗi MQM</span>
-          </h1>
-          <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--color-text-muted)" }}>
-            Theo dõi nhóm lỗi bạn hay gặp qua từng lượt dịch để tự điều chỉnh có chủ đích.
-          </p>
+        <div className="relative z-10 flex items-start sm:items-center gap-gutter-md">
+          <div className="animate-ornament w-12 h-12 sm:w-14 sm:h-14 rounded-lg bg-light-primary/15 dark:bg-dark-primary/15 border border-light-primary/30 dark:border-dark-primary/40 flex items-center justify-center text-light-primary dark:text-dark-primary shadow-md shrink-0">
+            <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
+              monitoring
+            </span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <h1 className="font-display text-headline-lg-mobile sm:text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+              Thống Kê Tiến Bộ &amp; Sổ Tay Lỗi
+            </h1>
+            <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+              Theo dõi lộ trình hoàn thành bài dịch, độ chính xác &amp; độ tự nhiên qua Lượt 2 và các lỗi cần khắc phục.
+            </p>
+          </div>
+        </div>
+        <div className="relative z-10 flex items-center gap-2 shrink-0">
+          <span className="px-3 py-1.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums">
+            {data.total_attempts} lượt dịch đã ghi nhận
+          </span>
         </div>
       </section>
 
-      {/* 4 KPI Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 14 }}>
-        <TaskCard
-          title="Bài đã hoàn thành"
-          subtitle="Tiến độ lộ trình"
-          icon={<CheckCircle2 size={18} color="var(--color-success)" aria-hidden="true" />}
-          kpiValue={data.completed_lessons}
-          kpiUnit={`/ ${data.total_lessons} bài`}
-          badge={lessonComplete ? "Hoàn tất" : "Tiến độ"}
-          badgeTone="green"
-          progress={{
-            value: data.completed_lessons,
-            max: Math.max(data.total_lessons, 1),
-            label: `${data.completed_lessons}/${data.total_lessons}`,
-          }}
-        />
+      {/* 1. KPI Overview Cards (4 Columns, 3D Tilt + Glassmorphism) */}
+      <section
+        aria-label="Chỉ số tổng quan"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch"
+      >
+        {/* KPI 1 */}
+        <div className="perspective-card stagger-item" style={{ animationDelay: "20ms" }}>
+          <article
+            onPointerMove={(e) => {
+              handleGlowPointerMove(e);
+              handleTiltPointerMove(e, 4.5);
+            }}
+            onPointerLeave={handleTiltPointerLeave}
+            className="tilt-card-inner glow-surface neon-glass-card h-full rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-sm"
+          >
+            <div className="relative z-10 flex items-center justify-between">
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Bài đã hoàn thành
+              </span>
+              <span className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary" aria-hidden="true">
+                task_alt
+              </span>
+            </div>
+            <div className="relative z-10 flex items-baseline gap-2">
+              <span className="font-display text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">
+                {data.completed_lessons} / {data.total_lessons}
+              </span>
+              <span className="font-label text-label-sm text-light-primary dark:text-dark-primary tabular-nums">
+                {completionPct}%
+              </span>
+            </div>
+            <div className="relative z-10 w-full h-2 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low overflow-hidden">
+              <div className="neon-bar-cyan h-full rounded-full" style={{ width: `${completionPct}%` }} />
+            </div>
+          </article>
+        </div>
 
-        <TaskCard
-          title="Accuracy Trung Bình"
-          subtitle="Độ chính xác nghĩa"
-          icon={<Target size={18} color="var(--color-primary)" aria-hidden="true" />}
-          kpiValue={data.avg_accuracy}
-          kpiUnit="/100"
-          badge={data.avg_accuracy >= 85 ? "Tốt" : data.avg_accuracy >= 70 ? "Khá" : "Đang luyện"}
-          badgeTone={accuracyTone}
-          progress={{
-            value: data.avg_accuracy,
-            max: 100,
-            label: "Điểm",
-          }}
-        />
+        {/* KPI 2 */}
+        <div className="perspective-card stagger-item" style={{ animationDelay: "70ms" }}>
+          <article
+            onPointerMove={(e) => {
+              handleGlowPointerMove(e);
+              handleTiltPointerMove(e, 4.5);
+            }}
+            onPointerLeave={handleTiltPointerLeave}
+            className="tilt-card-inner glow-surface neon-glass-card h-full rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-sm"
+          >
+            <div className="relative z-10 flex items-center justify-between">
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Độ chính xác trung bình
+              </span>
+              <span className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary" aria-hidden="true">
+                verified
+              </span>
+            </div>
+            <div className="relative z-10 flex items-baseline gap-2">
+              <span className="font-display text-headline-lg text-light-primary dark:text-dark-primary tabular-nums">
+                {data.avg_accuracy}
+              </span>
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                / 100
+              </span>
+            </div>
+            <span className="relative z-10 self-start px-2.5 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-sm text-light-primary dark:text-dark-primary">
+              {accuracyLabel}
+            </span>
+          </article>
+        </div>
 
-        <TaskCard
-          title="Fluency Trung Bình"
-          subtitle="Độ tự nhiên & văn phong"
-          icon={<Award size={18} color="var(--color-amber)" aria-hidden="true" />}
-          kpiValue={data.avg_fluency}
-          kpiUnit="/100"
-          badge={data.avg_fluency >= 85 ? "Tự nhiên" : data.avg_fluency >= 70 ? "Ổn định" : "Đang luyện"}
-          badgeTone={fluencyTone}
-          progress={{
-            value: data.avg_fluency,
-            max: 100,
-            label: "Điểm",
-          }}
-        />
+        {/* KPI 3 */}
+        <div className="perspective-card stagger-item" style={{ animationDelay: "120ms" }}>
+          <article
+            onPointerMove={(e) => {
+              handleGlowPointerMove(e);
+              handleTiltPointerMove(e, 4.5);
+            }}
+            onPointerLeave={handleTiltPointerLeave}
+            className="tilt-card-inner glow-surface neon-glass-card h-full rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-sm"
+          >
+            <div className="relative z-10 flex items-center justify-between">
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Độ tự nhiên trung bình
+              </span>
+              <span className="material-symbols-outlined text-title-lg text-light-tertiary dark:text-dark-tertiary" aria-hidden="true">
+                auto_awesome
+              </span>
+            </div>
+            <div className="relative z-10 flex items-baseline gap-2">
+              <span className="font-display text-headline-lg text-light-tertiary dark:text-dark-tertiary tabular-nums">
+                {data.avg_fluency}
+              </span>
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                / 100
+              </span>
+            </div>
+            <span className="relative z-10 self-start px-2.5 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-sm text-light-tertiary dark:text-dark-tertiary">
+              {fluencyLabel}
+            </span>
+          </article>
+        </div>
 
-        <TaskCard
-          title="Thẻ từ vựng đã lưu"
-          subtitle="Sẵn sàng ôn tập FSRS"
-          icon={<Layers size={18} color="var(--color-primary)" aria-hidden="true" />}
-          kpiValue={data.total_flashcards}
-          kpiUnit="thẻ"
-          badge={`${data.total_attempts} lượt dịch`}
-          badgeTone="violet"
-        />
-      </div>
+        {/* KPI 4 */}
+        <div className="perspective-card stagger-item" style={{ animationDelay: "170ms" }}>
+          <article
+            onPointerMove={(e) => {
+              handleGlowPointerMove(e);
+              handleTiltPointerMove(e, 4.5);
+            }}
+            onPointerLeave={handleTiltPointerLeave}
+            className="tilt-card-inner glow-surface neon-glass-card h-full rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-sm"
+          >
+            <div className="relative z-10 flex items-center justify-between">
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Thẻ &amp; Lượt dịch
+              </span>
+              <span className="material-symbols-outlined text-title-lg text-light-secondary dark:text-dark-secondary" aria-hidden="true">
+                style
+              </span>
+            </div>
+            <div className="relative z-10 flex items-baseline gap-2">
+              <span className="font-display text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">
+                {data.total_flashcards}
+              </span>
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                thẻ đã lưu
+              </span>
+            </div>
+            <span className="relative z-10 font-label text-label-sm text-light-secondary dark:text-dark-secondary tabular-nums">
+              {data.total_attempts} lượt dịch hoàn tất
+            </span>
+          </article>
+        </div>
+      </section>
 
-      {/* Breakdown & History */}
-      <div className="workspace-grid">
-        {/* Error Breakdown */}
-        <TaskCard
-          title="Phân bố lỗi MQM"
-          subtitle="Tỷ lệ nhóm lỗi & mức độ nghiêm trọng"
-          icon={<AlertTriangle size={18} color="var(--color-danger)" aria-hidden="true" />}
-          kpiValue={totalCatErrors}
-          kpiUnit="lỗi đã ghi nhận"
-          badge={data.error_breakdown.major > 0 ? `${data.error_breakdown.major} lỗi nặng` : "Kiểm soát tốt"}
-          badgeTone={data.error_breakdown.major > 0 ? "red" : "green"}
-        >
-          <div style={{ display: "grid", gap: 16 }}>
-            <div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 8,
-                  flexWrap: "wrap",
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                  marginBottom: 6,
-                }}
-              >
-                <span>Accuracy (Sai/thiếu nghĩa): {data.error_breakdown.accuracy}</span>
-                <span>Fluency/Style (Tự nhiên): {data.error_breakdown.fluency}</span>
+      {/* Middle Row: Error Distribution + Score History */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+        {/* 2. Phân tích phân bố lỗi */}
+        <section className="lg:col-span-5 neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
+          <header className="flex items-center justify-between gap-2">
+            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+              Phân bố lỗi thường gặp
+            </h2>
+            <span className="px-3 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high font-label text-label-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">
+              Tổng: {totalCatErrors} lỗi
+            </span>
+          </header>
+
+          <div className="flex flex-col gap-gutter-md">
+            {/* Accuracy vs Fluency */}
+            <div className="xmas-bright-box rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap font-label text-label-sm">
+                <span className="text-light-primary dark:text-dark-primary tabular-nums">
+                  Sai/thiếu nghĩa: {accErrPct}% ({data.error_breakdown.accuracy})
+                </span>
+                <span className="text-light-tertiary dark:text-dark-tertiary tabular-nums">
+                  Chưa tự nhiên: {fluErrPct}% ({data.error_breakdown.fluency})
+                </span>
               </div>
               <div
-                className="analytics-stacked-bar"
+                className="w-full h-3 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container overflow-hidden flex"
                 role="img"
-                aria-label={`Accuracy ${accErrPct}%, Fluency ${fluErrPct}%`}
+                aria-label={`Sai hoặc thiếu nghĩa ${accErrPct}%, Chưa tự nhiên ${fluErrPct}%`}
               >
                 <motion.div
                   initial={reducedMotion ? false : { width: "0%" }}
                   animate={{ width: `${accErrPct}%` }}
                   transition={barTransition}
-                  style={{ height: "100%", background: "var(--color-primary)" }}
+                  className="neon-bar-cyan h-full"
                 />
                 <motion.div
                   initial={reducedMotion ? false : { width: "0%" }}
                   animate={{ width: `${fluErrPct}%` }}
                   transition={barTransition}
-                  style={{ height: "100%", background: "var(--color-yellow)" }}
+                  className="neon-bar-magenta h-full"
                 />
               </div>
+              <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-balance">
+                {fluErrPct >= accErrPct
+                  ? "Phần lớn lỗi nằm ở cách chọn từ và văn phong tự nhiên thay vì sai nghĩa gốc."
+                  : "Hãy chú ý đọc kỹ ý câu gốc để truyền tải đầy đủ nghĩa trước khi trau chuốt câu chữ."}
+              </p>
             </div>
 
-            <div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 8,
-                  flexWrap: "wrap",
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                  marginBottom: 6,
-                }}
-              >
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <AlertTriangle size={14} color="var(--color-danger)" aria-hidden="true" />
-                  Major (Lỗi nặng): {data.error_breakdown.major}
+            {/* Major vs Minor */}
+            <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap font-label text-label-sm">
+                <span className="text-light-secondary dark:text-dark-secondary tabular-nums">
+                  Lỗi nặng: {majorPct}% ({data.error_breakdown.major})
                 </span>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <Info size={14} color="var(--color-amber)" aria-hidden="true" />
-                  Minor (Lỗi nhẹ): {data.error_breakdown.minor}
+                <span className="text-light-primary dark:text-dark-primary tabular-nums">
+                  Lỗi nhẹ: {minorPct}% ({data.error_breakdown.minor})
                 </span>
               </div>
               <div
-                className="analytics-stacked-bar"
+                className="w-full h-3 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container overflow-hidden flex"
                 role="img"
-                aria-label={`Major ${majorPct}%, Minor ${minorPct}%`}
+                aria-label={`Lỗi nặng ${majorPct}%, Lỗi nhẹ ${minorPct}%`}
               >
                 <motion.div
                   initial={reducedMotion ? false : { width: "0%" }}
                   animate={{ width: `${majorPct}%` }}
                   transition={barTransition}
-                  style={{ height: "100%", background: "var(--color-danger)" }}
+                  className="bg-light-secondary dark:bg-dark-secondary h-full"
                 />
                 <motion.div
                   initial={reducedMotion ? false : { width: "0%" }}
                   animate={{ width: `${minorPct}%` }}
                   transition={barTransition}
-                  style={{ height: "100%", background: "var(--color-yellow-border)" }}
+                  className="neon-bar-cyan h-full"
                 />
               </div>
+              <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-balance">
+                Tỷ lệ lỗi nặng giảm rõ rệt khi bạn tự rà lại bản dịch qua Lượt 2.
+              </p>
             </div>
           </div>
-        </TaskCard>
+        </section>
 
-        {/* Score History */}
-        <TaskCard
-          title="Điểm số Lượt 2 gần đây"
-          subtitle="Accuracy (cam) & Fluency (vàng)"
-          icon={<TrendingUp size={18} color="var(--color-primary)" aria-hidden="true" />}
-          badge={`${data.score_history.length} bài`}
-          badgeTone="orange"
-        >
+        {/* 3. Lịch sử điểm số Lượt 2 gần đây */}
+        <section className="lg:col-span-7 neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+          <header className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+              Lịch sử điểm số Lượt 2 gần đây
+            </h2>
+            <div className="flex items-center gap-4 font-label text-label-sm">
+              <span className="inline-flex items-center gap-1.5 text-light-primary dark:text-dark-primary">
+                <span className="w-2.5 h-2.5 rounded-full bg-light-primary dark:bg-dark-primary" />
+                Độ chính xác
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-light-tertiary dark:text-dark-tertiary">
+                <span className="w-2.5 h-2.5 rounded-full bg-light-tertiary dark:bg-dark-tertiary" />
+                Độ tự nhiên
+              </span>
+            </div>
+          </header>
+
           {data.score_history.length === 0 ? (
-            <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", margin: 0 }}>
-              Chưa có bài hoàn thành Lượt 2 nào. Hãy hoàn thành một bài dịch để xem biểu đồ tiến bộ!
+            <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Chưa có bài hoàn thành nào. Hãy nộp một bài dịch để xem biểu đồ tiến bộ của bạn!
             </p>
           ) : (
-            <div style={{ display: "grid", gap: 10 }}>
+            <div className="flex flex-col gap-gutter-sm">
               {data.score_history.map((item, idx) => (
-                <div key={item.attempt_id} style={{ fontSize: "0.85rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4, gap: 8 }}>
-                    <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <div
+                  key={item.attempt_id}
+                  className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 font-label text-label-sm">
+                    <span className="text-light-on-surface dark:text-dark-on-surface font-semibold truncate">
                       {item.lesson_title}
-                    </strong>
-                    <span style={{ whiteSpace: "nowrap", fontWeight: 700, color: "var(--color-primary)" }}>
-                      Acc {item.accuracy_score} • Flu {item.fluency_score}
+                    </span>
+                    <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0">
+                      Chính xác {item.accuracy_score} · Tự nhiên {item.fluency_score}
                     </span>
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                    <div className="analytics-bar-track">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="h-2 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container overflow-hidden">
                       <motion.div
-                        className="analytics-bar-fill-acc"
                         initial={reducedMotion ? false : { width: "0%" }}
                         animate={{ width: `${item.accuracy_score}%` }}
                         transition={
-                          reducedMotion ? { duration: 0 } : { duration: 0.5, ease: BAR_EASE, delay: idx * 0.04 }
+                          reducedMotion
+                            ? { duration: 0 }
+                            : { duration: 0.5, ease: BAR_EASE, delay: idx * 0.04 }
                         }
+                        className="neon-bar-cyan h-full rounded-full"
                       />
                     </div>
-                    <div className="analytics-bar-track">
+                    <div className="h-2 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container overflow-hidden">
                       <motion.div
-                        className="analytics-bar-fill-flu"
                         initial={reducedMotion ? false : { width: "0%" }}
                         animate={{ width: `${item.fluency_score}%` }}
                         transition={
-                          reducedMotion ? { duration: 0 } : { duration: 0.5, ease: BAR_EASE, delay: idx * 0.04 + 0.05 }
+                          reducedMotion
+                            ? { duration: 0 }
+                            : { duration: 0.5, ease: BAR_EASE, delay: idx * 0.04 + 0.05 }
                         }
+                        className="neon-bar-magenta h-full rounded-full"
                       />
                     </div>
                   </div>
@@ -284,46 +412,92 @@ export function AnalyticsPage() {
               ))}
             </div>
           )}
-        </TaskCard>
+        </section>
       </div>
 
-      {/* Recent Errors Journal */}
-      <TaskCard
-        title="Sổ tay lỗi gần đây (Để ôn lại tránh lặp lỗi)"
-        subtitle="Tổng hợp lỗi nổi bật từ các lượt dịch"
-        icon={<BookOpenCheck size={18} color="var(--color-amber)" aria-hidden="true" />}
-        badge={`${data.recent_errors.length} ghi chú`}
-        badgeTone="amber"
-        collapsible
-      >
-        {data.recent_errors.length === 0 ? (
-          <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", margin: 0 }}>
-            Chưa có lỗi nào được ghi nhận. Khi bạn nộp Lượt 1, các lỗi cần chú ý sẽ tự động lưu vào sổ tay này.
+      {/* 4. Sổ tay lỗi gần đây */}
+      <section className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+        <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-title-lg text-light-secondary dark:text-dark-secondary" aria-hidden="true">
+              menu_book
+            </span>
+            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+              Sổ tay lỗi gần đây
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc mức độ lỗi">
+            {(
+              [
+                { id: "all", label: `Tất cả (${data.recent_errors.length})` },
+                { id: "major", label: `Lỗi nặng (${majorCount})` },
+                { id: "minor", label: `Lỗi nhẹ (${minorCount})` },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={(e) => {
+                  spawnNeonRipple(e);
+                  setErrorFilter(chip.id);
+                }}
+                className={`ripple-host px-3 py-1 rounded-full font-label text-label-sm tabular-nums transition-colors ${
+                  errorFilter === chip.id
+                    ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                    : "bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        {filteredErrors.length === 0 ? (
+          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {data.recent_errors.length === 0
+              ? "Chưa có lỗi nào được ghi nhận. Khi bạn nộp bài dịch, các điểm cần chú ý sẽ tự động lưu vào sổ tay này."
+              : "Không có lỗi nào thuộc nhóm bộ lọc này."}
           </p>
         ) : (
-          <div style={{ display: "grid", gap: 10 }}>
-            {data.recent_errors.map((err, i) => {
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+            {filteredErrors.map((err, i) => {
               const isMajor = err.severity.toLowerCase() === "major";
               return (
-                <div key={i} className="hint-card" style={{ marginBottom: 0 }}>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
-                    <span className={`badge ${isMajor ? "badge-danger" : "badge-yellow"}`}>
-                      {isMajor ? <AlertTriangle size={12} aria-hidden="true" /> : <Info size={12} aria-hidden="true" />}
-                      <span>{err.severity}</span>
+                <article
+                  key={i}
+                  className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-sm ${
+                        isMajor
+                          ? "text-light-secondary dark:text-dark-secondary"
+                          : "text-light-tertiary dark:text-dark-tertiary"
+                      }`}
+                    >
+                      {isMajor ? "Lỗi nặng" : "Lỗi nhẹ"}
                     </span>
-                    <span className="badge badge-neutral">{err.category}</span>
-                    <strong>{err.span_error}</strong>
-                    <span style={{ fontSize: "0.78rem", color: "var(--color-text-subtle)" }}>
+                    <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-sm text-light-primary dark:text-dark-primary">
+                      {mapFriendlyCategory(err.category)}
+                    </span>
+                    <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                       • {err.lesson_title}
                     </span>
                   </div>
-                  <div style={{ fontSize: "0.88rem", color: "var(--color-text)" }}>{err.hint_to_fix}</div>
-                </div>
+                  <div className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                    “{err.span_error}”
+                  </div>
+                  <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {err.hint_to_fix}
+                  </p>
+                </article>
               );
             })}
           </div>
         )}
-      </TaskCard>
+      </section>
     </div>
   );
 }
