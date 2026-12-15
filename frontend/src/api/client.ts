@@ -1,4 +1,14 @@
-import type { AnalyticsData, AppSettings, Flashcard, Lesson, MqmError, RssPreset, ScoreSummary, StreakInfo } from "../types";
+import type {
+  AnalyticsData,
+  AppSettings,
+  Flashcard,
+  Lesson,
+  MqmError,
+  RssPreset,
+  ScoreSummary,
+  StreakInfo,
+  TranslateResponse,
+} from "../types";
 
 const API_BASE = "/api";
 
@@ -95,12 +105,22 @@ export const api = {
       }
     ),
   createFlashcard: (payload: {
-    lesson_id: number;
+    lesson_id?: number | null;
     front_vi: string;
     back_en: string;
     note?: string;
   }) =>
     request<Flashcard>("/flashcards", {
+      method: "POST",
+      body: JSON.stringify({ ...payload, lesson_id: payload.lesson_id ?? null }),
+    }),
+  translate: (payload: {
+    text: string;
+    source_lang: "en" | "vi";
+    target_lang: "en" | "vi";
+    tone: string;
+  }) =>
+    request<TranslateResponse>("/translate", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

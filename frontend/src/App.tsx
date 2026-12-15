@@ -8,6 +8,7 @@ import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { FlashcardsPage } from "./pages/FlashcardsPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { TranslatePage } from "./pages/TranslatePage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 import type { Lesson, StreakInfo } from "./types";
 
@@ -99,7 +100,7 @@ export function App() {
         <ChristmasSceneOverlay theme={theme} />
       </Suspense>
 
-      <div className="relative z-10 min-h-screen flex flex-col">
+      <div className="relative z-10 min-h-screen flex flex-col lg:flex-row">
         <Navbar
           activeTab={activeTab}
           onSelectTab={setActiveTab}
@@ -111,7 +112,7 @@ export function App() {
           onToggleTheme={toggleTheme}
         />
 
-        <main className="flex-1 max-w-[1280px] w-full mx-auto px-gutter-md sm:px-page-margin py-gutter-lg pb-24 flex flex-col gap-gutter-lg">
+        <main className="flex-1 min-w-0 max-w-[1280px] w-full mx-auto px-gutter-md sm:px-page-margin py-gutter-lg pb-24 flex flex-col gap-gutter-lg">
           {backendError && (
             <div
               role="alert"
@@ -135,6 +136,8 @@ export function App() {
               onRefreshStreak={refreshStreak}
             />
           )}
+
+          {activeTab === "translate" && <TranslatePage />}
 
           {activeTab === "library" && (
             <LibraryPage

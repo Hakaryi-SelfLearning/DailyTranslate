@@ -32,13 +32,19 @@
   opacity: 0;
   transition: opacity 280ms ease-out;
   background: radial-gradient(
-    380px circle at var(--glow-x, 50%) var(--glow-y, 50%),
-    rgba(34, 211, 238, 0.16),
-    rgba(192, 38, 211, 0.11) 42%,
-    rgba(235, 194, 85, 0.09) 70%,
-    transparent 85%
+    280px circle at var(--glow-x, 50%) var(--glow-y, 50%),
+    rgba(9, 100, 68, 0.055),
+    transparent 72%
   );
   z-index: 1;
+}
+
+.dark .glow-surface::before {
+  background: radial-gradient(
+    280px circle at var(--glow-x, 50%) var(--glow-y, 50%),
+    rgba(136, 214, 175, 0.065),
+    transparent 72%
+  );
 }
 
 .glow-surface:hover::before,
@@ -50,11 +56,11 @@
 .dark .btn-neon-primary {
   background: linear-gradient(135deg, #34F5A8 0%, #88D6AF 55%, #5EEAD4 100%);
   color: #003824;
-  box-shadow: 0 0 18px rgba(52, 245, 168, 0.28), 0 4px 12px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 0 14px rgba(52, 245, 168, 0.18), 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
 .dark .btn-neon-primary:hover:not(:disabled) {
-  box-shadow: 0 0 26px rgba(52, 245, 168, 0.45), 0 6px 16px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0 18px rgba(52, 245, 168, 0.26), 0 6px 16px rgba(0, 0, 0, 0.3);
 }
 
 .dark .hero-aurora-bar {
@@ -115,16 +121,16 @@
 .dark .neon-gradient-btn {
   background: linear-gradient(135deg, #6D28D9 0%, #A21CAF 52%, #0E7490 100%);
   color: #FFFFFF;
-  box-shadow: 0 0 20px rgba(192, 38, 211, 0.32), 0 6px 16px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.2), 0 6px 16px rgba(0, 0, 0, 0.28);
 }
 
 .neon-gradient-btn:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 10px 22px rgba(9, 100, 68, 0.28);
+  box-shadow: 0 10px 22px rgba(9, 100, 68, 0.24);
 }
 
 .dark .neon-gradient-btn:hover:not(:disabled) {
-  box-shadow: 0 0 28px rgba(34, 211, 238, 0.45), 0 8px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 18px rgba(136, 214, 175, 0.25), 0 8px 20px rgba(0, 0, 0, 0.35);
 }
 
 .neon-gradient-btn:active:not(:disabled) {
@@ -142,7 +148,7 @@
 .dark .neon-amber-btn {
   background: linear-gradient(135deg, #BE123C 0%, #B45309 100%);
   color: #FFFFFF;
-  box-shadow: 0 0 18px rgba(244, 63, 94, 0.28), 0 6px 14px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.2), 0 6px 14px rgba(0, 0, 0, 0.24);
 }
 
 .neon-amber-btn:hover:not(:disabled) {
@@ -150,7 +156,7 @@
 }
 
 .dark .neon-amber-btn:hover:not(:disabled) {
-  box-shadow: 0 0 26px rgba(251, 146, 60, 0.42), 0 8px 18px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 0 18px rgba(251, 146, 60, 0.26), 0 8px 18px rgba(0, 0, 0, 0.32);
 }
 
 .neon-amber-btn:active:not(:disabled) {
@@ -300,10 +306,10 @@
 @keyframes ripple-burst {
   from {
     transform: scale(0);
-    opacity: 0.55;
+    opacity: 0.32;
   }
   to {
-    transform: scale(3.5);
+    transform: scale(3.2);
     opacity: 0;
   }
 }
@@ -315,7 +321,7 @@
   margin-left: -24px;
   margin-top: -24px;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(34, 211, 238, 0.7), rgba(236, 72, 153, 0.35), transparent);
+  background: radial-gradient(circle, rgba(136, 214, 175, 0.34), transparent 72%);
   pointer-events: none;
   animation: ripple-burst 550ms ease-out forwards;
 }
@@ -383,19 +389,19 @@
 
 .dark .neon-mint-glow {
   box-shadow:
-    0 0 20px rgba(136, 214, 175, 0.32),
+    0 0 14px rgba(136, 214, 175, 0.2),
     0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
 .neon-mint-glow:hover:not(:disabled) {
   box-shadow:
-    0 8px 20px rgba(9, 100, 68, 0.28),
-    0 0 20px rgba(9, 100, 68, 0.20);
+    0 8px 20px rgba(9, 100, 68, 0.24),
+    0 0 14px rgba(9, 100, 68, 0.14);
 }
 
 .dark .neon-mint-glow:hover:not(:disabled) {
   box-shadow:
-    0 0 26px rgba(136, 214, 175, 0.48),
+    0 0 18px rgba(136, 214, 175, 0.28),
     0 6px 16px rgba(0, 0, 0, 0.45);
 }
 
@@ -499,10 +505,9 @@
   inset: 0;
   border-radius: inherit;
   background: radial-gradient(
-    420px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-    rgba(9, 100, 68, 0.12),
-    rgba(109, 84, 0, 0.06) 40%,
-    transparent 70%
+    300px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    rgba(9, 100, 68, 0.05),
+    transparent 68%
   );
   opacity: 0;
   transition: opacity 0.28s ease;
@@ -511,10 +516,9 @@
 
 .dark .calendar-modal-halo {
   background: radial-gradient(
-    420px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-    rgba(136, 214, 175, 0.15),
-    rgba(235, 194, 85, 0.07) 40%,
-    transparent 70%
+    300px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    rgba(136, 214, 175, 0.06),
+    transparent 68%
   );
 }
 

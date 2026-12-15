@@ -153,3 +153,21 @@ export interface AnalyticsData {
   }>;
   recent_errors: Array<MqmError & { lesson_title: string }>;
 }
+
+export interface TranslateVocabItem {
+  term: string;
+  ipa?: string;
+  pos?: string;
+  meaning_vi: string;
+  example_en?: string;
+}
+
+export interface TranslateResponse {
+  source_lang: "en" | "vi";
+  target_lang: "en" | "vi";
+  tone: string;
+  translated_text: string;
+  nuance_note: string;
+  key_vocab: TranslateVocabItem[];
+  offline: boolean;
+}

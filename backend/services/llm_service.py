@@ -542,3 +542,82 @@ async def explain_vocab_in_context(
         return {"meaning_vi": meaning_vi, "note": combined_note, "offline": False}
     except Exception:
         return {"meaning_vi": "", "note": fallback_note, "offline": True}
+
+
+TRANSLATE_SYSTEM_PROMPT = """You are an expert bilingual English-Vietnamese translator and language tutor.
+Translate the user's text from `source_lang` ("en" or "vi") to `target_lang` ("vi" or "en") matching the requested `tone` ("Tự nhiên", "Giao tiếp", "Trang trọng", or "Học thuật").
+
+Return STRICT JSON with this exact structure:
+{
+  "translated_text": string (accurate, natural translation in target_lang matching the requested tone),
+  "nuance_note": string (1 to 2 concise sentences in Vietnamese explaining key phrasing choices, tone/register nuances, or grammar tips for learners),
+  "key_vocab": [
+    {
+      "term": string (notable English word or short 2-3 word collocation from the source or translated English text),
+      "ipa": string (IPA pronunciation for the English term, e.g. "/ˈtʃɪli/"),
+      "pos": string (Vietnamese part-of-speech label, e.g. "tính từ", "cụm động từ", "danh từ"),
+      "meaning_vi": string (concise Vietnamese meaning in this context),
+      "example_en": string (short natural English example sentence using `term`)
+    }
+  ]
+}
+
+Rules:
+- Extract 2 to 4 useful `key_vocab` items when the text has notable English words/phrases (or fewer for very short inputs like single words).
+- Always provide `term` in English and `meaning_vi` in Vietnamese regardless of translation direction.
+- Output valid JSON only."""
+
+
+def _offline_translate_text(
+    text: str, source_lang: str, target_lang: str, tone: str
+) -> dict[str, Any]:
+    direction_label = "Anh → Việt" if source_lang == "en" else "Việt → Anh"
+    return {
+        "translated_text": (
+            f"[Chế độ Offline — chưa cấu hình API Key]\n"
+            f"Nội dung ({direction_label}, sắc thái {tone}):\n{text.strip()}"
+        ),
+        "nuance_note": (
+            "Bạn đang ở chế độ Offline nên chưa thể gọi AI dịch thuật. "
+            "Hãy vào mục Cài Đặt để nhập Gemini/OpenAI/Anthropic API Key để kích hoạt dịch tức thì kèm phân tích từ vựng."
+        ),
+        "key_vocab": [],
+        "offline": True,
+    }
+
+
+async def translate_text(
+    text: str,
+    source_lang: str,
+    target_lang: str,
+    tone: str,
+    config: dict[str, str],
+) -> dict[str, Any]:
+    clean_text = text.strip()
+    if not clean_text:
+        return {"translated_text": "", "nuance_note": "", "key_vocab": [], "offline": False}
+
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_translate_text(clean_text, source_lang, target_lang, tone)
+
+    provider = config.get("provider", "gemini")
+    model = config.get("step1_model", "gemini-3.5-flash-lite")
+    user_prompt = json.dumps(
+        {
+            "source_lang": source_lang,
+            "target_lang": target_lang,
+            "tone": tone,
+            "text": clean_text,
+        },
+        ensure_ascii=False,
+    )
+    data = await _call_llm_json(provider, model, api_key, TRANSLATE_SYSTEM_PROMPT, user_prompt)
+    vocab_raw = data.get("key_vocab")
+    key_vocab = vocab_raw if isinstance(vocab_raw, list) else []
+    return {
+        "translated_text": str(data.get("translated_text", "") or "").strip(),
+        "nuance_note": str(data.get("nuance_note", "") or "").strip(),
+        "key_vocab": key_vocab[:5],
+        "offline": False,
+    }

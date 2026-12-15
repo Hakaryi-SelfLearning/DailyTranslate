@@ -14,6 +14,7 @@ from services.llm_service import (
     explain_vocab_in_context,
     generate_scaffolding,
     group_flashcards_by_topic,
+    translate_text,
 )
 from services.rss_service import fetch_rss_articles
 from services.supabase_service import push_decks_to_supabase, test_supabase_connection
@@ -227,10 +228,17 @@ class RssSourcePatch(BaseModel):
 
 
 class FlashcardCreate(BaseModel):
-    lesson_id: int
+    lesson_id: int | None = None
     front_vi: str
     back_en: str
     note: str = ""
+
+
+class TranslateRequest(BaseModel):
+    text: str
+    source_lang: str = "en"
+    target_lang: str = "vi"
+    tone: str = "Tự nhiên"
 
 
 class VocabExplainRequest(BaseModel):
@@ -275,6 +283,7 @@ def list_lessons() -> list[dict[str, Any]]:
             SELECT l.*, a.title, a.source_name, a.source_url, a.author, a.raw_text, a.word_count
             FROM lessons l
             JOIN articles a ON a.id = l.article_id
+            WHERE a.source_name != 'Dịch Nhanh'
             ORDER BY l.id DESC
             """
         ).fetchall()
@@ -679,6 +688,43 @@ async def revise_lesson_round_2(lesson_id: int, payload: DraftRequest) -> dict[s
         conn.close()
 
 
+@app.post("/api/translate")
+async def translate_passage(payload: TranslateRequest) -> dict[str, Any]:
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập văn bản cần dịch.")
+    if len(text) > 3000:
+        raise HTTPException(status_code=400, detail="Văn bản tối đa 3000 ký tự.")
+
+    source_lang = "vi" if payload.source_lang == "vi" else "en"
+    target_lang = "en" if source_lang == "vi" else "vi"
+    tone = payload.tone.strip() or "Tự nhiên"
+
+    conn = get_connection()
+    try:
+        config = _get_settings_dict(conn)
+        try:
+            result = await translate_text(text, source_lang, target_lang, tone, config)
+        except LlmApiError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        if not result.get("offline", False):
+            _record_study_day(conn)
+            conn.commit()
+
+        return {
+            "source_lang": source_lang,
+            "target_lang": target_lang,
+            "tone": tone,
+            "translated_text": result.get("translated_text", ""),
+            "nuance_note": result.get("nuance_note", ""),
+            "key_vocab": result.get("key_vocab", []),
+            "offline": bool(result.get("offline", False)),
+        }
+    finally:
+        conn.close()
+
+
 @app.post("/api/vocab/explain")
 async def explain_vocab(payload: VocabExplainRequest) -> dict[str, Any]:
     if not payload.term.strip():
@@ -746,6 +792,37 @@ def list_flashcards() -> list[dict[str, Any]]:
         conn.close()
 
 
+def _get_or_create_quick_translate_lesson(conn: Any) -> int:
+    row = conn.execute(
+        """
+        SELECT l.id FROM lessons l
+        JOIN articles a ON a.id = l.article_id
+        WHERE a.source_name = 'Dịch Nhanh'
+        ORDER BY l.id ASC
+        LIMIT 1
+        """
+    ).fetchone()
+    if row:
+        return int(row["id"])
+
+    now = datetime.now(timezone.utc).isoformat()
+    art_cur = conn.execute(
+        """
+        INSERT INTO articles (title, source_name, source_url, author, raw_text, word_count, created_at)
+        VALUES (?, 'Dịch Nhanh', '', 'DailyTranslate', ?, 0, ?)
+        """,
+        ("Từ vựng Dịch Nhanh (Anh ↔ Việt)", "Kho từ vựng lưu từ trang Dịch Nhanh.", now),
+    )
+    lesson_cur = conn.execute(
+        """
+        INSERT INTO lessons (article_id, topic_domain, topic_register, status, created_at)
+        VALUES (?, 'Dịch Nhanh', 'casual', 'completed', ?)
+        """,
+        (art_cur.lastrowid, now),
+    )
+    return int(lesson_cur.lastrowid)
+
+
 @app.post("/api/flashcards")
 def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
     front_vi = payload.front_vi.strip()
@@ -756,9 +833,13 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
 
     conn = get_connection()
     try:
-        row = conn.execute("SELECT id FROM lessons WHERE id = ?", (payload.lesson_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
+        if payload.lesson_id is not None:
+            row = conn.execute("SELECT id FROM lessons WHERE id = ?", (payload.lesson_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
+            target_lesson_id = payload.lesson_id
+        else:
+            target_lesson_id = _get_or_create_quick_translate_lesson(conn)
 
         existing = conn.execute(
             """
@@ -788,7 +869,7 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
             VALUES (?, ?, ?, ?, 0, ?)
             """,
             (
-                payload.lesson_id,
+                target_lesson_id,
                 front_vi,
                 back_en,
                 note,
@@ -798,7 +879,7 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
         conn.commit()
         return {
             "id": cur.lastrowid,
-            "lesson_id": payload.lesson_id,
+            "lesson_id": target_lesson_id,
             "front_vi": front_vi,
             "back_en": back_en,
             "note": note,
