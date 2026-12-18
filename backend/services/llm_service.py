@@ -44,7 +44,7 @@ Return a JSON object with:
 - "native_polish": string (polish and improve the learner's OWN revised English translation directly, fixing grammar, phrasing, and collocations while preserving their sentence structure and voice as much as possible)
 - "reference_translation": string (a natural, idiomatic English reference translation of the entire Vietnamese source passage matching its register)
 - "anki_cards": array of 3 to 6 L1->L2 active recall flashcards extracted from key words or short collocations the learner struggled with:
-  { "front_vi": string (concise Vietnamese meaning of that word/collocation), "back_en": string (prefer a single target English word or short 2-word collocation, NOT a full sentence; e.g. "squeeze" or "traffic" instead of "squeeze through the main road traffic"), "note": string (include the full example phrase/sentence from the passage + short Vietnamese grammar/memory tip) }
+  { "front_vi": string (concise Vietnamese meaning of that word/collocation), "back_en": string (prefer a single target English word or short 2-word collocation, NOT a full sentence; e.g. "squeeze" or "traffic" instead of "squeeze through the main road traffic"), "pos": string (concise Vietnamese part-of-speech label, e.g. "danh từ", "động từ", "tính từ", "trạng từ", "cụm động từ", "cụm từ"), "note": string (include the full example phrase/sentence from the passage + short Vietnamese grammar/memory tip) }
   NOTE: If one sentence contains 2 or more distinct unfamiliar/mistaken words (e.g., both "squeeze" and "traffic" in "squeeze through the main road traffic"), create SEPARATE cards for each word using that same sentence as context.
 
 Output valid JSON only."""
@@ -499,6 +499,7 @@ async def group_flashcards_by_topic(
 VOCAB_EXPLAIN_SYSTEM_PROMPT = """You are an English-Vietnamese dictionary & translation assistant.
 Given an English word or phrase (`term`), the English sentence it appears in (`english_sentence`), and optionally the Vietnamese source passage (`vietnamese_context`), return STRICT JSON with:
 - "meaning_vi": concise, natural Vietnamese meaning of `term` specifically in this sentence's context (2 to 8 words, no fluff).
+- "pos": concise Vietnamese part-of-speech label (e.g. "danh từ", "động từ", "tính từ", "trạng từ", "cụm động từ", "cụm danh từ", "cụm từ").
 - "note": brief Vietnamese usage/collocation/grammar note (1 short sentence, <= 120 chars).
 Return ONLY valid JSON."""
 
@@ -512,12 +513,12 @@ async def explain_vocab_in_context(
     clean_term = term.strip()
     clean_sentence = english_sentence.strip()
     if not clean_term:
-        return {"meaning_vi": "", "note": ""}
+        return {"meaning_vi": "", "pos": "", "note": ""}
 
     fallback_note = f"VD: {clean_sentence}" if clean_sentence else ""
     api_key = config.get("api_key", "").strip()
     if not api_key:
-        return {"meaning_vi": "", "note": fallback_note, "offline": True}
+        return {"meaning_vi": "", "pos": "", "note": fallback_note, "offline": True}
 
     provider = config.get("provider", "gemini")
     model = config.get("step1_model", "gemini-3.5-flash-lite")
@@ -532,6 +533,7 @@ async def explain_vocab_in_context(
     try:
         data = await _call_llm_json(provider, model, api_key, VOCAB_EXPLAIN_SYSTEM_PROMPT, user_prompt)
         meaning_vi = str(data.get("meaning_vi", "") or "").strip()
+        pos = str(data.get("pos", "") or "").strip()
         ai_note = str(data.get("note", "") or "").strip()
         if clean_sentence and ai_note:
             combined_note = f"{ai_note} | VD: {clean_sentence}"
@@ -539,9 +541,9 @@ async def explain_vocab_in_context(
             combined_note = fallback_note
         else:
             combined_note = ai_note
-        return {"meaning_vi": meaning_vi, "note": combined_note, "offline": False}
+        return {"meaning_vi": meaning_vi, "pos": pos, "note": combined_note, "offline": False}
     except Exception:
-        return {"meaning_vi": "", "note": fallback_note, "offline": True}
+        return {"meaning_vi": "", "pos": "", "note": fallback_note, "offline": True}
 
 
 TRANSLATE_SYSTEM_PROMPT = """You are an expert bilingual English-Vietnamese translator and language tutor.
