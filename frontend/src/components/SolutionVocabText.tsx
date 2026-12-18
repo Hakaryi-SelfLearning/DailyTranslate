@@ -25,6 +25,7 @@ interface SolutionVocabTextProps {
     lesson_id: number;
     front_vi: string;
     back_en: string;
+    pos?: string;
     note: string;
   }) => Promise<Flashcard>;
   compact?: boolean;
@@ -186,6 +187,7 @@ export function SolutionVocabText({
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [wordEn, setWordEn] = useState("");
+  const [pos, setPos] = useState("");
   const [meaningVi, setMeaningVi] = useState("");
   const [note, setNote] = useState("");
   const [explaining, setExplaining] = useState(false);
@@ -261,6 +263,7 @@ export function SolutionVocabText({
     setInspectedCard(null);
     setFeedback(null);
     setWordEn(cleaned);
+    setPos(hintMatch?.pos || "");
     setMeaningVi(hintMatch ? hintMatch.vi_phrase : "");
     setNote(initialNote);
     setComposerOpen(true);
@@ -284,6 +287,9 @@ export function SolutionVocabText({
           if (!meaningDirtyRef.current && res.meaning_vi) {
             setMeaningVi(res.meaning_vi);
             setAiSuggested(true);
+          }
+          if (res.pos) {
+            setPos((prev) => prev || res.pos || "");
           }
           if (!noteDirtyRef.current && res.note) {
             setNote(res.note);
@@ -310,6 +316,7 @@ export function SolutionVocabText({
     setFeedback(null);
     setRangeAnchor(null);
     setWordEn("");
+    setPos("");
     setMeaningVi("");
     setNote("");
     setComposerOpen(true);
@@ -396,10 +403,12 @@ export function SolutionVocabText({
         lesson_id: lessonId,
         back_en: trimmedEn,
         front_vi: trimmedVi,
+        pos: pos.trim(),
         note: note.trim(),
       });
       setComposerOpen(false);
       setWordEn("");
+      setPos("");
       setMeaningVi("");
       setNote("");
       setRangeAnchor(null);
@@ -559,7 +568,8 @@ export function SolutionVocabText({
           <div className="inline-flex items-center gap-2 flex-wrap">
             <BookmarkCheck size={15} className="shrink-0" aria-hidden="true" />
             <span>
-              <strong>{inspectedCard.back_en}</strong> đã có trong kho ôn tập:{" "}
+              <strong>{inspectedCard.back_en}</strong>
+              {inspectedCard.pos ? ` (${inspectedCard.pos})` : ""} đã có trong kho ôn tập:{" "}
               <em>{inspectedCard.front_vi}</em>
               {inspectedCard.note ? ` — ${inspectedCard.note}` : ""}
             </span>
@@ -643,6 +653,19 @@ export function SolutionVocabText({
                 onChange={(e) => setWordEn(e.target.value)}
                 placeholder="VD: take into account"
                 required
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="inline-flex items-center gap-1.5 font-label text-xs font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span>Loại từ (tùy chọn)</span>
+              </span>
+              <input
+                type="text"
+                className={fieldInputClass}
+                value={pos}
+                onChange={(e) => setPos(e.target.value)}
+                placeholder="VD: danh từ, động từ, tính từ, cụm động từ..."
               />
             </label>
 

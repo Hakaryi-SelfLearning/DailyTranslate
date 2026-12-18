@@ -115,8 +115,8 @@ export function FlashcardsPage() {
     const rows = cards.map(
       (c) =>
         `"${c.front_vi.replace(/"/g, '""')}";"${c.back_en.replace(/"/g, '""')}${
-          c.note ? ` — ${c.note.replace(/"/g, '""')}` : ""
-        }"`
+          c.pos ? ` (${c.pos.replace(/"/g, '""')})` : ""
+        }${c.note ? ` — ${c.note.replace(/"/g, '""')}` : ""}"`
     );
     const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -417,9 +417,16 @@ export function FlashcardsPage() {
                         className="card-3d-face glow-surface neon-glass-card absolute inset-0 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col justify-between"
                       >
                         <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap">
-                          <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-secondary dark:text-dark-secondary">
-                            Mặt trước · Tiếng Việt
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-secondary dark:text-dark-secondary">
+                              Mặt trước · Tiếng Việt
+                            </span>
+                            {activeCard.pos && (
+                              <span className="px-2.5 py-0.5 rounded-full bg-light-tertiary/15 dark:bg-dark-tertiary/15 border border-light-tertiary/30 dark:border-dark-tertiary/30 font-label text-label-sm text-light-tertiary dark:text-dark-tertiary">
+                                {activeCard.pos}
+                              </span>
+                            )}
+                          </div>
                           {activeCard.lesson_title && (
                             <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate max-w-[220px]">
                               {activeCard.lesson_title}
@@ -448,9 +455,16 @@ export function FlashcardsPage() {
                         className="card-3d-face card-3d-back glow-surface neon-glass-card absolute inset-0 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-primary/50 dark:border-dark-primary/50 p-gutter-lg flex flex-col justify-between"
                       >
                         <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap">
-                          <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-primary dark:text-dark-primary">
-                            Mặt sau · Tiếng Anh
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-primary dark:text-dark-primary">
+                              Mặt sau · Tiếng Anh
+                            </span>
+                            {activeCard.pos && (
+                              <span className="px-2.5 py-0.5 rounded-full bg-light-tertiary/15 dark:bg-dark-tertiary/15 border border-light-tertiary/30 dark:border-dark-tertiary/30 font-label text-label-sm text-light-tertiary dark:text-dark-tertiary">
+                                {activeCard.pos}
+                              </span>
+                            )}
+                          </div>
                           {activeCard.lesson_title && (
                             <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate max-w-[220px]">
                               {activeCard.lesson_title}
@@ -587,8 +601,15 @@ export function FlashcardsPage() {
                           }`}
                         >
                           <div className="flex-1 min-w-[200px]">
-                            <div className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                              {c.front_vi}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                                {c.front_vi}
+                              </span>
+                              {c.pos && (
+                                <span className="px-2 py-0.5 rounded-full bg-light-tertiary/15 dark:bg-dark-tertiary/15 border border-light-tertiary/30 dark:border-dark-tertiary/30 font-label text-label-sm text-light-tertiary dark:text-dark-tertiary">
+                                  {c.pos}
+                                </span>
+                              )}
                             </div>
                             <div className="font-mono text-mono-md text-light-primary dark:text-dark-primary mt-0.5">
                               {c.back_en}

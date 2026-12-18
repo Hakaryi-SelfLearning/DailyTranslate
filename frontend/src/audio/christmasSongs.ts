@@ -142,6 +142,62 @@ export const BALLAD_CHRISTMAS_SONGS: readonly ChristmasSong[] = [
     src: "/audio/christmas/18-silent-night.mp3",
     durationSec: 230,
   },
+  {
+    id: "white-christmas",
+    title: "White Christmas",
+    artist: "Bing Crosby",
+    src: "/audio/christmas/20-white-christmas.mp3",
+    durationSec: 203,
+  },
+  {
+    id: "the-christmas-song",
+    title: "The Christmas Song (Chestnuts Roasting on an Open Fire)",
+    artist: "Nat King Cole",
+    src: "/audio/christmas/21-the-christmas-song.mp3",
+    durationSec: 192,
+  },
+  {
+    id: "o-holy-night",
+    title: "O Holy Night",
+    artist: "Nat King Cole",
+    src: "/audio/christmas/22-o-holy-night.mp3",
+    durationSec: 176,
+  },
+  {
+    id: "blue-christmas",
+    title: "Blue Christmas",
+    artist: "Elvis Presley & Martina McBride",
+    src: "/audio/christmas/23-blue-christmas.mp3",
+    durationSec: 156,
+  },
+  {
+    id: "ill-be-home-for-christmas",
+    title: "I'll Be Home for Christmas",
+    artist: "Michael Bublé",
+    src: "/audio/christmas/24-ill-be-home-for-christmas.mp3",
+    durationSec: 268,
+  },
+  {
+    id: "cold-december-night",
+    title: "Cold December Night",
+    artist: "Michael Bublé",
+    src: "/audio/christmas/25-cold-december-night.mp3",
+    durationSec: 201,
+  },
+  {
+    id: "silver-bells",
+    title: "Silver Bells",
+    artist: "Michael Bublé ft. Naturally 7",
+    src: "/audio/christmas/26-silver-bells.mp3",
+    durationSec: 189,
+  },
+  {
+    id: "winter-wonderland",
+    title: "Winter Wonderland",
+    artist: "Michael Bublé",
+    src: "/audio/christmas/27-winter-wonderland.mp3",
+    durationSec: 151,
+  },
 ];
 
 export function getSongsForPlaylist(preset: PlaylistPresetId): ChristmasSong[] {

@@ -211,6 +211,7 @@ export function TranslatePage() {
       await api.createFlashcard({
         front_vi: frontVi,
         back_en: backEn,
+        pos: backEn.split(/\s+/).length <= 3 ? "cụm từ" : "câu",
         note: result.nuance_note || `Dịch nhanh (${tone})`,
       });
       setSavedMainCard(true);
@@ -224,12 +225,12 @@ export function TranslatePage() {
     try {
       const noteParts = [
         item.ipa ? item.ipa : "",
-        item.pos ? `(${item.pos})` : "",
         item.example_en ? `VD: ${item.example_en}` : "",
       ].filter(Boolean);
       await api.createFlashcard({
         front_vi: item.meaning_vi,
         back_en: item.term,
+        pos: item.pos || "",
         note: noteParts.join(" "),
       });
       setSavedVocabKeys((prev) => ({ ...prev, [item.term]: true }));
