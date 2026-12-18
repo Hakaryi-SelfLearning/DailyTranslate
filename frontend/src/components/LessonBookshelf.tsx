@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, FileText, Sparkles, Trash2, X } from "lucide-react";
+import { BookOpen, FileText, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import type { Lesson } from "../types";
 
@@ -94,14 +94,17 @@ interface LessonBookshelfProps {
   lessons: Lesson[];
   onOpenLesson: (id: number) => void;
   onRequestDelete: (lesson: Lesson) => void;
+  onRegenerateCover?: (lesson: Lesson) => Promise<void>;
 }
 
 export function LessonBookshelf({
   lessons,
   onOpenLesson,
   onRequestDelete,
+  onRegenerateCover,
 }: LessonBookshelfProps) {
   const [openedBook, setOpenedBook] = useState<Lesson | null>(null);
+  const [regeneratingCoverId, setRegeneratingCoverId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!openedBook) return;
@@ -166,6 +169,17 @@ export function LessonBookshelf({
                       <span className="book-3d-pages" aria-hidden="true" />
                       {/* Front Cover */}
                       <span className="book-3d-cover" style={{ background: theme.cover }}>
+                        {lesson.cover_url && (
+                          <>
+                            <img
+                              src={lesson.cover_url}
+                              alt=""
+                              className="book-3d-cover-img"
+                              loading="lazy"
+                            />
+                            <span className="book-3d-scrim" aria-hidden="true" />
+                          </>
+                        )}
                         <span className="book-3d-top-row">
                           <span
                             className="book-3d-status"
@@ -176,6 +190,11 @@ export function LessonBookshelf({
                           >
                             {getStatusLabel(lesson.status)}
                           </span>
+                          {lesson.part_number != null && (
+                            <span className="book-3d-part-badge">
+                              Phần {lesson.part_number}
+                            </span>
+                          )}
                         </span>
 
                         <span className="book-3d-title">{lesson.title}</span>
@@ -338,6 +357,36 @@ export function LessonBookshelf({
                           <Trash2 size={15} aria-hidden="true" />
                           <span>Xóa bài</span>
                         </button>
+
+                        {onRegenerateCover && (
+                          <button
+                            type="button"
+                            disabled={regeneratingCoverId === openedBook.id}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container transition-colors disabled:opacity-50"
+                            onClick={async () => {
+                              const target = openedBook;
+                              setRegeneratingCoverId(target.id);
+                              try {
+                                await onRegenerateCover(target);
+                              } finally {
+                                setRegeneratingCoverId(null);
+                              }
+                            }}
+                          >
+                            <RefreshCw
+                              size={14}
+                              className={regeneratingCoverId === openedBook.id ? "animate-spin" : ""}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {regeneratingCoverId === openedBook.id
+                                ? "Đang vẽ bìa..."
+                                : openedBook.cover_url
+                                  ? "Đổi ảnh bìa"
+                                  : "Tạo ảnh bìa AI"}
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </div>
 

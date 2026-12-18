@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MotionConfig, motion } from "motion/react";
 import type { Theme } from "../../hooks/useTheme";
+import type { AuthUser } from "../../types";
 import { spawnNeonRipple } from "../../utils/interactiveEffects";
 
 export type NavTab =
@@ -20,6 +21,9 @@ interface NavbarProps {
   ankiConnected: boolean;
   theme: Theme;
   onToggleTheme: () => void;
+  user: AuthUser | null;
+  onOpenAuth: () => void;
+  onLogout: () => void;
 }
 
 const SIDEBAR_COLLAPSED_KEY = "dt_sidebar_collapsed";
@@ -50,6 +54,9 @@ export function Navbar({
   ankiConnected,
   theme,
   onToggleTheme,
+  user,
+  onOpenAuth,
+  onLogout,
 }: NavbarProps) {
   const [collapsed, setCollapsed] = useState<boolean>(getInitialCollapsed);
   const [hoveredTab, setHoveredTab] = useState<NavTab | null>(null);
@@ -323,6 +330,63 @@ export function Navbar({
               </span>
             )}
           </motion.button>
+
+          {user ? (
+            <div
+              className={`flex items-center ${
+                collapsed ? "flex-col gap-1.5" : "justify-between gap-2 px-2.5 py-2"
+              } rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  title={`${user.full_name} (${user.email})`}
+                  className="w-7 h-7 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center font-label text-label-sm font-bold shrink-0"
+                >
+                  {(user.full_name || user.email || "U").slice(0, 1).toUpperCase()}
+                </div>
+                {!collapsed && (
+                  <div className="min-w-0">
+                    <div className="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface truncate">
+                      {user.full_name}
+                    </div>
+                    <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                      {user.email}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Đăng xuất"
+                aria-label="Đăng xuất"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 dark:hover:bg-dark-error-container/40 transition-colors shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  logout
+                </span>
+              </button>
+            </div>
+          ) : (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              onClick={(e) => {
+                spawnNeonRipple(e);
+                onOpenAuth();
+              }}
+              title="Đăng nhập hoặc đăng ký tài khoản"
+              aria-label="Đăng nhập"
+              className={`ripple-host flex items-center ${
+                collapsed ? "justify-center px-0 py-2" : "justify-center gap-2 px-3 py-2"
+              } rounded-xl bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-md shadow-sm hover:opacity-95 transition-opacity`}
+            >
+              <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
+                login
+              </span>
+              {!collapsed && <span>Đăng nhập</span>}
+            </motion.button>
+          )}
         </div>
       </aside>
 
@@ -387,6 +451,27 @@ export function Navbar({
                 {theme === "dark" ? "light_mode" : "dark_mode"}
               </span>
             </button>
+            {user ? (
+              <button
+                type="button"
+                onClick={onLogout}
+                title={`Đăng xuất (${user.full_name})`}
+                aria-label="Đăng xuất"
+                className="w-9 h-9 rounded-full flex items-center justify-center border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  logout
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="px-3 py-1.5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-sm"
+              >
+                Đăng nhập
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -438,6 +523,40 @@ export function Navbar({
         <nav aria-label="Điều hướng di động" className="flex flex-col gap-1.5">
           {NAV_ITEMS.map((item) => renderNavItem(item, false, "mobile"))}
         </nav>
+
+        <div className="mt-6 pt-4 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+          {user ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-label text-label-sm truncate">{user.full_name}</div>
+                <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                  {user.email}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onLogout();
+                }}
+                className="px-3 py-1.5 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm text-light-error dark:text-dark-error"
+              >
+                Đăng xuất
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenAuth();
+              }}
+              className="w-full py-2.5 rounded-xl bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-md"
+            >
+              Đăng nhập / Đăng ký
+            </button>
+          )}
+        </div>
       </dialog>
     </MotionConfig>
   );

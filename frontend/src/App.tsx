@@ -1,16 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { api } from "./api/client";
+import { api, getAuthToken, setAuthToken } from "./api/client";
 import { ChristmasMusicPlayer } from "./components/ChristmasMusicPlayer";
 import { Navbar, type NavTab } from "./components/Layout/Navbar";
 import { StreakCalendarDialog } from "./components/StreakCalendarDialog";
 import { useTheme } from "./hooks/useTheme";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
+import { AuthPage } from "./pages/AuthPage";
 import { FlashcardsPage } from "./pages/FlashcardsPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TranslatePage } from "./pages/TranslatePage";
 import { WorkspacePage } from "./pages/WorkspacePage";
-import type { Lesson, StreakInfo } from "./types";
+import type { AuthUser, Lesson, StreakInfo } from "./types";
 
 const ChristmasSceneOverlay = lazy(() =>
   import("./components/ChristmasSceneOverlay").then((m) => ({
@@ -40,6 +41,9 @@ export function App() {
   const [backendError, setBackendError] = useState<string | null>(null);
   const [streak, setStreak] = useState<StreakInfo | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [showAuth, setShowAuth] = useState(false);
+  const [authChecked, setAuthChecked] = useState(() => !getAuthToken());
 
   useEffect(() => {
     try {
@@ -81,18 +85,65 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const token = getAuthToken();
+    if (!token) {
+      setAuthChecked(true);
+      return;
+    }
+    api
+      .authMe()
+      .then((res) => {
+        if (res.user) {
+          setUser(res.user);
+        } else {
+          setAuthToken(null);
+          setUser(null);
+        }
+      })
+      .catch(() => {
+        setAuthToken(null);
+        setUser(null);
+      })
+      .finally(() => {
+        setAuthChecked(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked) return;
     refreshLessons();
     refreshStreak();
     api
       .ankiStatus()
       .then((res) => setAnkiConnected(res.connected))
       .catch(() => setAnkiConnected(false));
-  }, [refreshLessons, refreshStreak]);
+  }, [authChecked, user?.id, refreshLessons, refreshStreak]);
+
+  const handleAuthSuccess = (loggedInUser: AuthUser) => {
+    setSelectedLessonId(null);
+    setUser(loggedInUser);
+    setShowAuth(false);
+  };
+
+  const handleLogout = () => {
+    setAuthToken(null);
+    setSelectedLessonId(null);
+    setUser(null);
+  };
 
   const handleCheckinToday = async () => {
     const updated = await api.checkinStreak();
     setStreak(updated);
   };
+
+  if (showAuth) {
+    return (
+      <AuthPage
+        onAuthSuccess={handleAuthSuccess}
+        onBack={() => setShowAuth(false)}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased selection:bg-light-primary-container dark:selection:bg-dark-primary-container selection:text-light-on-primary-container dark:selection:text-dark-on-primary-container">
@@ -110,6 +161,9 @@ export function App() {
           ankiConnected={ankiConnected}
           theme={theme}
           onToggleTheme={toggleTheme}
+          user={user}
+          onOpenAuth={() => setShowAuth(true)}
+          onLogout={handleLogout}
         />
 
         <main className="flex-1 min-w-0 max-w-[1280px] w-full mx-auto px-gutter-md sm:px-page-margin py-gutter-lg pb-24 flex flex-col gap-gutter-lg">

@@ -1,6 +1,8 @@
 import type {
   AnalyticsData,
   AppSettings,
+  AuthResponse,
+  AuthUser,
   Flashcard,
   Lesson,
   MqmError,
@@ -11,13 +13,45 @@ import type {
 } from "../types";
 
 const API_BASE = "/api";
+const AUTH_TOKEN_KEY = "dt_auth_token";
+
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (token && token.trim()) {
+      localStorage.setItem(AUTH_TOKEN_KEY, token.trim());
+    } else {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options?.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const resp = await fetch(`${API_BASE}${path}`, {
-    headers: { "Content-Type": "application/json" },
     ...options,
+    headers,
   });
   if (!resp.ok) {
+    if (resp.status === 401 && token && !path.startsWith("/auth/")) {
+      setAuthToken(null);
+    }
     const errBody = await resp.json().catch(() => ({}));
     throw new Error(errBody.detail || `Lỗi API (${resp.status})`);
   }
@@ -26,9 +60,30 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
+  authMe: () => request<{ user: AuthUser | null }>("/auth/me"),
+  authLogin: (email: string, password: string) =>
+    request<AuthResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  authRegister: (full_name: string, email: string, password: string) =>
+    request<AuthResponse>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ full_name, email, password }),
+    }),
+  authRecover: (email: string) =>
+    request<{ sent: boolean }>("/auth/recover", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
   listLessons: () => request<Lesson[]>("/lessons"),
   getLesson: (id: number) => request<Lesson>(`/lessons/${id}`),
   deleteLesson: (id: number) => request<{ deleted: boolean }>(`/lessons/${id}`, { method: "DELETE" }),
+  generateLessonCover: (id: number, force = false) =>
+    request<{ cover_url: string | null; generated: boolean }>(`/lessons/${id}/cover`, {
+      method: "POST",
+      body: JSON.stringify({ force }),
+    }),
 
   getRssSources: () => request<RssPreset[]>("/rss/sources"),
   createRssSource: (payload: {
@@ -97,7 +152,7 @@ export const api = {
     english_sentence: string;
     vietnamese_context?: string;
   }) =>
-    request<{ meaning_vi: string; note: string; example_en: string; offline: boolean }>(
+    request<{ meaning_vi: string; pos?: string; note: string; example_en: string; offline: boolean }>(
       "/vocab/explain",
       {
         method: "POST",
@@ -108,6 +163,7 @@ export const api = {
     lesson_id?: number | null;
     front_vi: string;
     back_en: string;
+    pos?: string;
     note?: string;
   }) =>
     request<Flashcard>("/flashcards", {

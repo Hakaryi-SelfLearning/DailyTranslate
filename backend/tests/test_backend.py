@@ -182,3 +182,188 @@ def test_quick_flashcard_and_analytics():
     assert an_data["total_flashcards"] >= 1
 
 
+def test_duplicate_title_numbering_and_cover_key():
+    from services.cover_service import compute_cover_key, extract_base_title_and_part
+
+    init_db()
+    client = TestClient(app)
+
+    base, part = extract_base_title_and_part("Nhật ký buổi sáng (Phần 3)")
+    assert base == "Nhật ký buổi sáng"
+    assert part == 3
+    assert compute_cover_key("Nhật ký buổi sáng") == compute_cover_key("  nhật ký buổi sáng ")
+
+    # Ingest first book with unique title
+    unique_title = "Cuốn Sách Test Trùng Tên"
+    r1 = client.post(
+        "/api/ingest/text",
+        json={
+            "title": unique_title,
+            "raw_text": "Hôm nay trời rất đẹp và tôi đi dạo quanh công viên gần nhà.",
+            "auto_scaffold": False,
+        },
+    )
+    assert r1.status_code == 200
+    id1 = r1.json()["lesson_ids"][0]
+
+    # Ingest second book with the exact same title
+    r2 = client.post(
+        "/api/ingest/text",
+        json={
+            "title": unique_title,
+            "raw_text": "Buổi chiều tôi ngồi đọc tiếp chương hai bên tách trà ấm.",
+            "auto_scaffold": False,
+        },
+    )
+    assert r2.status_code == 200
+    id2 = r2.json()["lesson_ids"][0]
+
+    l1 = client.get(f"/api/lessons/{id1}").json()
+    l2 = client.get(f"/api/lessons/{id2}").json()
+    assert l1["title"] == f"{unique_title} (Phần 1)"
+    assert l2["title"] == f"{unique_title} (Phần 2)"
+    assert l1["part_number"] == 1
+    assert l2["part_number"] == 2
+    assert l1["cover_key"] == l2["cover_key"]
+
+    # Cleanup
+    client.delete(f"/api/lessons/{id1}")
+    client.delete(f"/api/lessons/{id2}")
+
+
+def test_cover_endpoint_validation():
+    client = TestClient(app)
+    bad = client.get("/api/covers/not-a-valid-hash.png")
+    assert bad.status_code == 400
+    missing = client.get("/api/covers/0123456789abcdef.png")
+    assert missing.status_code == 404
+
+
+def test_user_isolation_and_secret_settings_privacy():
+    from database import get_connection
+    from main import get_current_user
+
+    init_db()
+    client = TestClient(app)
+
+    # Set a global default api_key directly in settings table and verify GET /api/settings hides it
+    conn = get_connection()
+    prev_row = conn.execute("SELECT value FROM settings WHERE key = 'api_key'").fetchone()
+    prev_api_key = prev_row["value"] if prev_row else ""
+    try:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('api_key', 'SECRET_SERVER_GEMINI_KEY') "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    try:
+        # Guest request should not see SECRET_SERVER_GEMINI_KEY
+        guest_settings = client.get("/api/settings").json()
+        assert guest_settings["api_key"] == ""
+        assert client.get("/api/auth/me").json()["user"] is None
+
+        # Authenticated user A vs user B data isolation
+        app.dependency_overrides[get_current_user] = lambda: {
+            "id": "test-user-a",
+            "email": "a@example.com",
+            "full_name": "User A",
+        }
+        try:
+            assert client.get("/api/auth/me").json()["user"]["id"] == "test-user-a"
+            created = client.post(
+                "/api/ingest/text",
+                json={
+                    "title": "Bài riêng của User A",
+                    "raw_text": "Đây là đoạn văn bản thử nghiệm riêng tư của người dùng A.",
+                    "auto_scaffold": False,
+                },
+            )
+            assert created.status_code == 200
+            lesson_a_id = created.json()["lesson_ids"][0]
+            assert any(l["id"] == lesson_a_id for l in client.get("/api/lessons").json())
+
+            # Switch to User B
+            app.dependency_overrides[get_current_user] = lambda: {
+                "id": "test-user-b",
+                "email": "b@example.com",
+                "full_name": "User B",
+            }
+            assert not any(l["id"] == lesson_a_id for l in client.get("/api/lessons").json())
+            assert client.get(f"/api/lessons/{lesson_a_id}").status_code == 404
+
+            # Switch back to User A and cleanup
+            app.dependency_overrides[get_current_user] = lambda: {
+                "id": "test-user-a",
+                "email": "a@example.com",
+                "full_name": "User A",
+            }
+            assert client.delete(f"/api/lessons/{lesson_a_id}").status_code == 200
+        finally:
+            app.dependency_overrides.clear()
+    finally:
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('api_key', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (prev_api_key,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def test_local_user_login_and_session():
+    from database import get_connection
+    from services.auth_service import upsert_local_user
+
+    init_db()
+    conn = get_connection()
+    try:
+        upsert_local_user(
+            conn,
+            "test-local-user",
+            "localtester",
+            "test.secret.pw",
+            full_name="Local Tester",
+            email="localtester@example.com",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    client = TestClient(app)
+    bad = client.post(
+        "/api/auth/login",
+        json={"email": "localtester", "password": "wrong"},
+    )
+    assert bad.status_code == 401
+
+    ok = client.post(
+        "/api/auth/login",
+        json={"email": "localtester", "password": "test.secret.pw"},
+    )
+    assert ok.status_code == 200
+    data = ok.json()
+    assert data["user"]["id"] == "test-local-user"
+    token = data["access_token"]
+    assert token.startswith("dtloc_")
+
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["user"]["id"] == "test-local-user"
+
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM local_users WHERE id = 'test-local-user'")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+
+
+

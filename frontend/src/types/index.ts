@@ -51,6 +51,10 @@ export interface Lesson {
   id: number;
   article_id: number;
   title: string;
+  base_title?: string;
+  part_number?: number | null;
+  cover_key?: string;
+  cover_url?: string | null;
   source_name: string;
   source_url: string;
   author: string;
@@ -80,6 +84,7 @@ export interface Flashcard {
   lesson_title?: string;
   front_vi: string;
   back_en: string;
+  pos?: string;
   note: string;
   anki_synced: boolean;
   created_at?: string;
@@ -170,4 +175,17 @@ export interface TranslateResponse {
   nuance_note: string;
   key_vocab: TranslateVocabItem[];
   offline: boolean;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+}
+
+export interface AuthResponse {
+  user: AuthUser | null;
+  access_token: string;
+  refresh_token?: string;
+  needs_confirmation: boolean;
 }
