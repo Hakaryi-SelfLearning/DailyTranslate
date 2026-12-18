@@ -121,6 +121,22 @@ export function WorkspacePage({
   }, [lesson?.id]);
 
   useEffect(() => {
+    if (!lesson || lesson.cover_url) return;
+    let active = true;
+    api
+      .generateLessonCover(lesson.id, false)
+      .then((res) => {
+        if (active && res.cover_url) {
+          onRefreshLessons();
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [lesson?.id, lesson?.cover_url, onRefreshLessons]);
+
+  useEffect(() => {
     let active = true;
     api
       .listFlashcards()
@@ -314,6 +330,7 @@ export function WorkspacePage({
     lesson_id: number;
     front_vi: string;
     back_en: string;
+    pos?: string;
     note: string;
   }): Promise<Flashcard> => {
     const created = await api.createFlashcard(payload);
@@ -329,7 +346,8 @@ export function WorkspacePage({
     key: string,
     frontVi: string,
     backEn: string,
-    note: string
+    note: string,
+    pos = ""
   ) => {
     if (!lesson || savedHintKeys[key]) return;
     try {
@@ -337,6 +355,7 @@ export function WorkspacePage({
         lesson_id: lesson.id,
         front_vi: frontVi,
         back_en: backEn,
+        pos,
         note,
       });
       setSavedHintKeys((prev) => ({ ...prev, [key]: true }));
@@ -484,6 +503,25 @@ export function WorkspacePage({
                 </button>
               </div>
             </header>
+
+            {lesson.cover_url && (
+              <div className="relative w-full h-[190px] sm:h-[210px] rounded-xl overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low shadow-sm">
+                <img
+                  src={lesson.cover_url}
+                  alt={`Minh họa bài đọc ${lesson.title}`}
+                  className="w-full h-full object-cover"
+                />
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/30 to-transparent"
+                  aria-hidden="true"
+                />
+                {lesson.part_number != null && (
+                  <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/65 text-white border border-white/25 backdrop-blur-sm font-label text-[11px] font-semibold">
+                    Phần {lesson.part_number}
+                  </span>
+                )}
+              </div>
+            )}
 
             {focusMode === "paragraph" ? (
               <div className="p-gutter-md rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
@@ -718,7 +756,8 @@ export function WorkspacePage({
                                     saveKey,
                                     vh.vi_phrase,
                                     vh.en_suggestion,
-                                    vh.collocation_note
+                                    vh.collocation_note,
+                                    vh.pos
                                   )
                                 }
                                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-label text-label-sm shrink-0 transition-colors ${

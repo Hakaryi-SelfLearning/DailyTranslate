@@ -33,6 +33,7 @@ def init_db(db_path: str | None = None) -> None:
                 author TEXT NOT NULL DEFAULT 'Sưu tầm cá nhân',
                 raw_text TEXT NOT NULL,
                 word_count INTEGER NOT NULL,
+                cover_key TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
 
@@ -67,6 +68,7 @@ def init_db(db_path: str | None = None) -> None:
                 lesson_id INTEGER NOT NULL,
                 front_vi TEXT NOT NULL,
                 back_en TEXT NOT NULL,
+                pos TEXT NOT NULL DEFAULT '',
                 note TEXT NOT NULL DEFAULT '',
                 anki_synced INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
@@ -115,6 +117,86 @@ def init_db(db_path: str | None = None) -> None:
                 conn.execute(f"ALTER TABLE attempts ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             except sqlite3.OperationalError:
                 pass
+        try:
+            conn.execute("ALTER TABLE flashcards ADD COLUMN pos TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute("ALTER TABLE articles ADD COLUMN cover_key TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute("ALTER TABLE articles ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute("ALTER TABLE flashcards ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+
+        rss_cols = [r["name"] for r in conn.execute("PRAGMA table_info(rss_sources)").fetchall()]
+        if "user_id" not in rss_cols:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS rss_sources_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id TEXT NOT NULL DEFAULT '',
+                    name TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    category TEXT NOT NULL DEFAULT 'Đời sống',
+                    auto_fetch INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(user_id, url)
+                );
+                INSERT INTO rss_sources_new (id, user_id, name, url, description, category, auto_fetch, created_at)
+                SELECT id, '', name, url, description, category, auto_fetch, created_at FROM rss_sources;
+                DROP TABLE rss_sources;
+                ALTER TABLE rss_sources_new RENAME TO rss_sources;
+                """
+            )
+
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS user_study_logs (
+                user_id TEXT NOT NULL DEFAULT '',
+                study_date TEXT NOT NULL,
+                actions_count INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, study_date)
+            );
+            CREATE TABLE IF NOT EXISTS user_settings (
+                user_id TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                PRIMARY KEY (user_id, key)
+            );
+            CREATE TABLE IF NOT EXISTS local_users (
+                id TEXT PRIMARY KEY,
+                username TEXT NOT NULL UNIQUE,
+                email TEXT NOT NULL DEFAULT '',
+                full_name TEXT NOT NULL DEFAULT 'Admin',
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'admin',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS local_sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES local_users(id) ON DELETE CASCADE
+            );
+            """
+        )
+        usl_count = conn.execute("SELECT COUNT(*) FROM user_study_logs").fetchone()[0]
+        if usl_count == 0:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO user_study_logs (user_id, study_date, actions_count, updated_at)
+                SELECT '', study_date, actions_count, updated_at FROM study_logs
+                """
+            )
         conn.commit()
     finally:
         conn.close()
@@ -180,24 +262,28 @@ DEFAULT_RSS_SOURCES = [
 ]
 
 
-def seed_sample_data(db_path: str | None = None) -> None:
-    """Seed ~150-word conversational Vietnamese lessons and curated RSS sources if empty."""
+def seed_sample_data(db_path: str | None = None, user_id: str = "") -> None:
+    """Seed ~150-word conversational Vietnamese lessons and curated RSS sources if empty for user_id."""
     conn = get_connection(db_path)
     try:
         now = datetime.now(timezone.utc).isoformat()
 
-        rss_count = conn.execute("SELECT COUNT(*) FROM rss_sources").fetchone()[0]
+        rss_count = conn.execute(
+            "SELECT COUNT(*) FROM rss_sources WHERE user_id = ?", (user_id,)
+        ).fetchone()[0]
         if rss_count == 0:
             for src in DEFAULT_RSS_SOURCES:
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO rss_sources (name, url, description, category, auto_fetch, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT OR IGNORE INTO rss_sources (user_id, name, url, description, category, auto_fetch, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (src["name"], src["url"], src["description"], src["category"], src["auto_fetch"], now),
+                    (user_id, src["name"], src["url"], src["description"], src["category"], src["auto_fetch"], now),
                 )
 
-        count = conn.execute("SELECT COUNT(*) FROM articles").fetchone()[0]
+        count = conn.execute(
+            "SELECT COUNT(*) FROM articles WHERE user_id = ?", (user_id,)
+        ).fetchone()[0]
         if count > 0:
             conn.commit()
             return
@@ -374,10 +460,11 @@ def seed_sample_data(db_path: str | None = None) -> None:
         for item in samples:
             cur = conn.execute(
                 """
-                INSERT INTO articles (title, source_name, source_url, author, raw_text, word_count, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO articles (user_id, title, source_name, source_url, author, raw_text, word_count, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    user_id,
                     item["title"],
                     item["source_name"],
                     item["source_url"],

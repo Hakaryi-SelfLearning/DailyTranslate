@@ -101,6 +101,59 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
 
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const [pendingDeleteLesson, setPendingDeleteLesson] = useState<Lesson | null>(null);
+  const attemptedCoverKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    const missing = paginatedLessons.filter((l) => {
+      if (l.cover_url) return false;
+      const key = l.cover_key || `lesson_${l.id}`;
+      if (attemptedCoverKeysRef.current.has(key)) return false;
+      return true;
+    });
+    if (missing.length === 0) return;
+
+    const seenKeys = new Set<string>();
+    const uniqueTargets: Lesson[] = [];
+    for (const item of missing) {
+      const key = item.cover_key || `lesson_${item.id}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        attemptedCoverKeysRef.current.add(key);
+        uniqueTargets.push(item);
+      }
+    }
+
+    (async () => {
+      let generatedAny = false;
+      for (const target of uniqueTargets) {
+        if (cancelled) break;
+        try {
+          const res = await api.generateLessonCover(target.id, false);
+          if (res.cover_url) generatedAny = true;
+        } catch {
+          // Ignore silent background cover generation failures
+        }
+      }
+      if (!cancelled && generatedAny) {
+        await onRefreshLessons();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [paginatedLessons, onRefreshLessons]);
+
+  const handleRegenerateCover = async (lesson: Lesson) => {
+    const res = await api.generateLessonCover(lesson.id, true);
+    if (res.cover_url) {
+      await onRefreshLessons();
+      setStatusMsg(`Đã tạo ảnh bìa mới cho “${lesson.base_title || lesson.title}”.`);
+    } else {
+      setErrorMsg("Không thể tạo ảnh bìa lúc này (dịch vụ tạo ảnh đang bận). Vui lòng thử lại sau.");
+    }
+  };
 
   const loadRssSources = async () => {
     const sources = await api.getRssSources();
@@ -541,6 +594,7 @@ export function LibraryPage({ lessons, onRefreshLessons, onOpenLesson }: Library
               lessons={paginatedLessons}
               onOpenLesson={onOpenLesson}
               onRequestDelete={openDeleteConfirm}
+              onRegenerateCover={handleRegenerateCover}
             />
           ) : (
             <div className="p-gutter-xl text-center rounded-lg border border-dashed border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex flex-col items-center gap-3">

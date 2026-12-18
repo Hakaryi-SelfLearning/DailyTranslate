@@ -1,12 +1,34 @@
+import asyncio
 import json
+import os
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from database import get_connection, init_db, seed_sample_data
 from services.anki_service import check_anki_connection, sync_cards_to_anki
+from services.auth_service import (
+    AuthApiError,
+    LOCAL_TOKEN_PREFIX,
+    get_supabase_auth_config,
+    login_local_user,
+    supabase_login,
+    supabase_recover,
+    supabase_signup,
+    verify_local_token,
+    verify_supabase_token,
+)
+from services.cover_service import (
+    COVERS_DIR,
+    compute_cover_key,
+    ensure_cover_image,
+    extract_base_title_and_part,
+    find_cover_filename,
+)
 from services.llm_service import (
     LlmApiError,
     diagnose_round_1,
@@ -42,9 +64,80 @@ def on_startup() -> None:
     seed_sample_data()
 
 
-def _get_settings_dict(conn: Any) -> dict[str, str]:
+async def get_current_user(request: Request) -> dict[str, str] | None:
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    if not auth_header:
+        return None
+    if not auth_header.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Header Authorization không hợp lệ.")
+    token = auth_header[7:].strip()
+    if not token:
+        return None
+
+    conn = get_connection()
+    try:
+        if token.startswith(LOCAL_TOKEN_PREFIX):
+            local_user = verify_local_token(conn, token)
+            if not local_user:
+                raise HTTPException(
+                    status_code=401, detail="Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại."
+                )
+            return local_user
+        supa_url, supa_key = get_supabase_auth_config(conn)
+    finally:
+        conn.close()
+
+    user = await verify_supabase_token(supa_url, supa_key, token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.")
+    return user
+
+
+def _user_id(user: dict[str, str] | None) -> str:
+    return user["id"] if user else ""
+
+
+def _get_settings_dict(conn: Any, user_id: str = "") -> dict[str, str]:
     rows = conn.execute("SELECT key, value FROM settings").fetchall()
-    return {r["key"]: r["value"] for r in rows}
+    cfg = {r["key"]: r["value"] for r in rows}
+
+    env_gemini = os.environ.get("GEMINI_API_KEY", "").strip()
+    env_supa_url = os.environ.get("SUPABASE_URL", "").strip()
+    env_supa_key = os.environ.get("SUPABASE_KEY", "").strip()
+    if env_gemini:
+        cfg["api_key"] = env_gemini
+    if env_supa_url:
+        cfg["supabase_url"] = env_supa_url
+    if env_supa_key:
+        cfg["supabase_key"] = env_supa_key
+
+    scope_id = user_id or "guest"
+    urows = conn.execute(
+        "SELECT key, value FROM user_settings WHERE user_id = ?", (scope_id,)
+    ).fetchall()
+    for r in urows:
+        val = (r["value"] or "").strip()
+        if r["key"] in ("api_key", "supabase_key"):
+            if val:
+                cfg[r["key"]] = r["value"]
+        else:
+            cfg[r["key"]] = r["value"]
+    return cfg
+
+
+def _get_public_settings_dict(conn: Any, user_id: str = "") -> dict[str, str]:
+    rows = conn.execute("SELECT key, value FROM settings").fetchall()
+    cfg = {r["key"]: r["value"] for r in rows}
+    cfg["api_key"] = ""
+    cfg["supabase_key"] = ""
+
+    scope_id = user_id or "guest"
+    urows = conn.execute(
+        "SELECT key, value FROM user_settings WHERE user_id = ?", (scope_id,)
+    ).fetchall()
+    for r in urows:
+        cfg[r["key"]] = r["value"]
+    return cfg
 
 
 def _today_vn() -> date:
@@ -53,23 +146,26 @@ def _today_vn() -> date:
     return datetime.now(vn_tz).date()
 
 
-def _record_study_day(conn: Any, date_str: str | None = None) -> None:
+def _record_study_day(conn: Any, date_str: str | None = None, user_id: str = "") -> None:
     target = date_str or _today_vn().isoformat()
     now = datetime.now(timezone.utc).isoformat()
     conn.execute(
         """
-        INSERT INTO study_logs (study_date, actions_count, updated_at)
-        VALUES (?, 1, ?)
-        ON CONFLICT(study_date) DO UPDATE SET
+        INSERT INTO user_study_logs (user_id, study_date, actions_count, updated_at)
+        VALUES (?, ?, 1, ?)
+        ON CONFLICT(user_id, study_date) DO UPDATE SET
             actions_count = actions_count + 1,
             updated_at = excluded.updated_at
         """,
-        (target, now),
+        (user_id, target, now),
     )
 
 
-def _compute_streak(conn: Any) -> dict[str, Any]:
-    rows = conn.execute("SELECT study_date FROM study_logs ORDER BY study_date ASC").fetchall()
+def _compute_streak(conn: Any, user_id: str = "") -> dict[str, Any]:
+    rows = conn.execute(
+        "SELECT study_date FROM user_study_logs WHERE user_id = ? ORDER BY study_date ASC",
+        (user_id,),
+    ).fetchall()
     studied_dates = [r["study_date"] for r in rows]
     date_set = {date.fromisoformat(d) for d in studied_dates}
     today = _today_vn()
@@ -125,10 +221,29 @@ def _serialize_lesson(conn: Any, row: Any) -> dict[str, Any]:
                 "created_at": a["created_at"],
             }
         )
+    base_title, part_number = extract_base_title_and_part(row["title"])
+    cover_key = (
+        row["cover_key"]
+        if "cover_key" in row.keys() and row["cover_key"]
+        else compute_cover_key(base_title)
+    )
+    cover_fname = find_cover_filename(cover_key)
+    cover_url = None
+    if cover_fname:
+        try:
+            mtime = int(os.path.getmtime(os.path.join(COVERS_DIR, cover_fname)))
+            cover_url = f"/api/covers/{cover_fname}?v={mtime}"
+        except OSError:
+            cover_url = f"/api/covers/{cover_fname}"
+
     return {
         "id": row["id"],
         "article_id": row["article_id"],
         "title": row["title"],
+        "base_title": base_title,
+        "part_number": part_number,
+        "cover_key": cover_key,
+        "cover_url": cover_url,
         "source_name": row["source_name"],
         "source_url": row["source_url"],
         "author": row["author"],
@@ -144,26 +259,81 @@ def _serialize_lesson(conn: Any, row: Any) -> dict[str, Any]:
     }
 
 
-async def _save_articles_as_lessons(
-    conn: Any, articles: list[dict[str, Any]], auto_scaffold: bool
-) -> list[int]:
-    config = _get_settings_dict(conn)
-    now = datetime.now(timezone.utc).isoformat()
-    created_lessons: list[int] = []
+_BACKGROUND_COVER_TASKS: set[asyncio.Task[Any]] = set()
+
+
+def _normalize_base_title(base: str) -> str:
+    return re.sub(r"\s+", " ", (base or "").strip().lower())
+
+
+def _resolve_duplicate_titles(conn: Any, articles: list[dict[str, Any]], user_id: str = "") -> None:
+    """Ensure duplicate book titles get sequential (Phần N) suffixes and share cover_key."""
+    existing_rows = conn.execute(
+        "SELECT id, title FROM articles WHERE source_name != 'Dịch Nhanh' AND user_id = ?",
+        (user_id,),
+    ).fetchall()
+
+    # Map normalized base_title -> list of (article_id | None, raw_title, part_num | None)
+    groups: dict[str, list[tuple[int | None, str, int | None]]] = {}
+    for r in existing_rows:
+        b, p = extract_base_title_and_part(r["title"])
+        norm = _normalize_base_title(b)
+        groups.setdefault(norm, []).append((r["id"], b, p))
 
     for art in articles:
+        b, p = extract_base_title_and_part(art["title"])
+        norm = _normalize_base_title(b)
+        existing = groups.get(norm, [])
+
+        if existing:
+            # If there's an existing unnumbered article with the same base title, upgrade it to (Phần 1)
+            max_part = 0
+            for eid, eb, ep in existing:
+                if ep is None:
+                    max_part = max(max_part, 1)
+                    if eid is not None:
+                        conn.execute(
+                            "UPDATE articles SET title = ? WHERE id = ?",
+                            (f"{eb} (Phần 1)", eid),
+                        )
+                else:
+                    max_part = max(max_part, ep)
+
+            next_part = max_part + 1 if p is None or p <= max_part else p
+            art["title"] = f"{b} (Phần {next_part})"
+            groups.setdefault(norm, []).append((None, b, next_part))
+        else:
+            groups.setdefault(norm, []).append((None, b, p))
+
+        art["cover_key"] = compute_cover_key(b)
+
+
+async def _save_articles_as_lessons(
+    conn: Any, articles: list[dict[str, Any]], auto_scaffold: bool, user_id: str = ""
+) -> list[int]:
+    config = _get_settings_dict(conn, user_id)
+    now = datetime.now(timezone.utc).isoformat()
+    _resolve_duplicate_titles(conn, articles, user_id)
+    created_lessons: list[int] = []
+    cover_jobs: dict[str, tuple[str, str]] = {}
+
+    for art in articles:
+        base_title, _ = extract_base_title_and_part(art["title"])
+        cover_key = art.get("cover_key") or compute_cover_key(base_title)
         cur = conn.execute(
             """
-            INSERT INTO articles (title, source_name, source_url, author, raw_text, word_count, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO articles (user_id, title, source_name, source_url, author, raw_text, word_count, cover_key, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                user_id,
                 art["title"],
                 art["source_name"],
                 art["source_url"],
                 art["author"],
                 art["raw_text"],
                 art["word_count"],
+                cover_key,
                 now,
             ),
         )
@@ -174,6 +344,7 @@ async def _save_articles_as_lessons(
             else {"topic_and_tone": {"domain": "", "register": "casual"}, "vocab_hints": [], "grammar_hints": []}
         )
         topic = scaffold.get("topic_and_tone", {})
+        domain = topic.get("domain", "Đời sống & Giao tiếp")
         lcur = conn.execute(
             """
             INSERT INTO lessons (article_id, topic_domain, topic_register, vocab_hints_json, grammar_hints_json, status, created_at)
@@ -181,7 +352,7 @@ async def _save_articles_as_lessons(
             """,
             (
                 article_id,
-                topic.get("domain", "Đời sống & Giao tiếp"),
+                domain,
                 topic.get("register", "casual"),
                 json.dumps(scaffold.get("vocab_hints", []), ensure_ascii=False),
                 json.dumps(scaffold.get("grammar_hints", []), ensure_ascii=False),
@@ -189,8 +360,17 @@ async def _save_articles_as_lessons(
             ),
         )
         created_lessons.append(lcur.lastrowid)
+        cover_jobs.setdefault(cover_key, (base_title, domain))
 
     conn.commit()
+
+    api_key = (config.get("api_key") or "").strip() if config.get("provider", "gemini") == "gemini" else ""
+    for _, (b_title, dom) in cover_jobs.items():
+        if not find_cover_filename(compute_cover_key(b_title)):
+            task = asyncio.create_task(ensure_cover_image(b_title, api_key, dom))
+            _BACKGROUND_COVER_TASKS.add(task)
+            task.add_done_callback(_BACKGROUND_COVER_TASKS.discard)
+
     return created_lessons
 
 
@@ -231,6 +411,7 @@ class FlashcardCreate(BaseModel):
     lesson_id: int | None = None
     front_vi: str
     back_en: str
+    pos: str = ""
     note: str = ""
 
 
@@ -269,23 +450,117 @@ class SettingsUpdate(BaseModel):
     supabase_key: str = ""
 
 
+class AuthRegisterRequest(BaseModel):
+    full_name: str
+    email: str
+    password: str
+
+
+class AuthLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class AuthRecoverRequest(BaseModel):
+    email: str
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.post("/api/auth/register")
+async def auth_register(payload: AuthRegisterRequest) -> dict[str, Any]:
+    if not payload.full_name.strip():
+        raise HTTPException(status_code=400, detail="Vui lòng nhập họ và tên.")
+    if not payload.email.strip() or "@" not in payload.email:
+        raise HTTPException(status_code=400, detail="Địa chỉ email không hợp lệ.")
+    if len(payload.password) < 8:
+        raise HTTPException(status_code=400, detail="Mật khẩu cần có ít nhất 8 ký tự.")
+
+    conn = get_connection()
+    try:
+        supa_url, supa_key = get_supabase_auth_config(conn)
+    finally:
+        conn.close()
+
+    try:
+        res = await supabase_signup(
+            supa_url, supa_key, payload.email, payload.password, payload.full_name
+        )
+    except AuthApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    if res.get("user") and res["user"].get("id"):
+        seed_sample_data(user_id=res["user"]["id"])
+    return res
+
+
+@app.post("/api/auth/login")
+async def auth_login(payload: AuthLoginRequest) -> dict[str, Any]:
+    if not payload.email.strip() or not payload.password:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập đầy đủ tài khoản và mật khẩu.")
+
+    conn = get_connection()
+    try:
+        try:
+            local_res = login_local_user(conn, payload.email, payload.password)
+        except AuthApiError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        if local_res:
+            return local_res
+        supa_url, supa_key = get_supabase_auth_config(conn)
+    finally:
+        conn.close()
+
+    try:
+        res = await supabase_login(supa_url, supa_key, payload.email, payload.password)
+    except AuthApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    if res.get("user") and res["user"].get("id"):
+        seed_sample_data(user_id=res["user"]["id"])
+    return res
+
+
+@app.post("/api/auth/recover")
+async def auth_recover(payload: AuthRecoverRequest) -> dict[str, Any]:
+    if not payload.email.strip() or "@" not in payload.email:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập email hợp lệ.")
+
+    conn = get_connection()
+    try:
+        supa_url, supa_key = get_supabase_auth_config(conn)
+    finally:
+        conn.close()
+
+    try:
+        await supabase_recover(supa_url, supa_key, payload.email)
+    except AuthApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return {"sent": True}
+
+
+@app.get("/api/auth/me")
+async def auth_me(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
+    return {"user": user}
+
+
 @app.get("/api/lessons")
-def list_lessons() -> list[dict[str, Any]]:
+def list_lessons(user: dict[str, str] | None = Depends(get_current_user)) -> list[dict[str, Any]]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
         rows = conn.execute(
             """
-            SELECT l.*, a.title, a.source_name, a.source_url, a.author, a.raw_text, a.word_count
+            SELECT l.*, a.title, a.source_name, a.source_url, a.author, a.raw_text, a.word_count, a.cover_key
             FROM lessons l
             JOIN articles a ON a.id = l.article_id
-            WHERE a.source_name != 'Dịch Nhanh'
+            WHERE a.source_name != 'Dịch Nhanh' AND a.user_id = ?
             ORDER BY l.id DESC
-            """
+            """,
+            (uid,),
         ).fetchall()
         return [_serialize_lesson(conn, r) for r in rows]
     finally:
@@ -293,17 +568,20 @@ def list_lessons() -> list[dict[str, Any]]:
 
 
 @app.get("/api/lessons/{lesson_id}")
-def get_lesson(lesson_id: int) -> dict[str, Any]:
+def get_lesson(
+    lesson_id: int, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
         row = conn.execute(
             """
-            SELECT l.*, a.title, a.source_name, a.source_url, a.author, a.raw_text, a.word_count
+            SELECT l.*, a.title, a.source_name, a.source_url, a.author, a.raw_text, a.word_count, a.cover_key
             FROM lessons l
             JOIN articles a ON a.id = l.article_id
-            WHERE l.id = ?
+            WHERE l.id = ? AND a.user_id = ?
             """,
-            (lesson_id,),
+            (lesson_id, uid),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
@@ -312,14 +590,98 @@ def get_lesson(lesson_id: int) -> dict[str, Any]:
         conn.close()
 
 
-@app.delete("/api/lessons/{lesson_id}")
-def delete_lesson(lesson_id: int) -> dict[str, bool]:
+@app.get("/api/covers/{filename}")
+def get_cover_image(filename: str) -> FileResponse:
+    if os.path.basename(filename) != filename or not re.match(
+        r"^[a-f0-9]{16}\.(png|jpg|webp)$", filename
+    ):
+        raise HTTPException(status_code=400, detail="Tên file ảnh không hợp lệ")
+    file_path = os.path.join(COVERS_DIR, filename)
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh bìa")
+    return FileResponse(
+        file_path,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+class GenerateCoverRequest(BaseModel):
+    force: bool = False
+
+
+@app.post("/api/lessons/{lesson_id}/cover")
+async def generate_lesson_cover(
+    lesson_id: int,
+    payload: GenerateCoverRequest | None = Body(default=None),
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
+    force = bool(payload.force) if payload else False
     conn = get_connection()
     try:
-        row = conn.execute("SELECT article_id FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
+        row = conn.execute(
+            """
+            SELECT l.id, l.topic_domain, a.id AS article_id, a.title, a.cover_key
+            FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE l.id = ? AND a.user_id = ?
+            """,
+            (lesson_id, uid),
+        ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
-        conn.execute("DELETE FROM articles WHERE id = ?", (row["article_id"],))
+        config = _get_settings_dict(conn, uid)
+        base_title, _ = extract_base_title_and_part(row["title"])
+        cover_key = row["cover_key"] or compute_cover_key(base_title)
+        if not row["cover_key"]:
+            conn.execute(
+                "UPDATE articles SET cover_key = ? WHERE id = ?",
+                (cover_key, row["article_id"]),
+            )
+            conn.commit()
+    finally:
+        conn.close()
+
+    if not force:
+        existing = find_cover_filename(cover_key)
+        if existing:
+            return {"cover_url": f"/api/covers/{existing}", "generated": False}
+
+    api_key = (config.get("api_key") or "").strip() if config.get("provider", "gemini") == "gemini" else ""
+
+    fname = await ensure_cover_image(
+        base_title,
+        api_key,
+        topic_domain=row["topic_domain"] or "",
+        force=force,
+    )
+    if not fname:
+        return {"cover_url": None, "generated": False}
+    try:
+        mtime = int(os.path.getmtime(os.path.join(COVERS_DIR, fname)))
+        return {"cover_url": f"/api/covers/{fname}?v={mtime}", "generated": True}
+    except OSError:
+        return {"cover_url": f"/api/covers/{fname}", "generated": True}
+
+
+@app.delete("/api/lessons/{lesson_id}")
+def delete_lesson(
+    lesson_id: int, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, bool]:
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            """
+            SELECT l.article_id FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE l.id = ? AND a.user_id = ?
+            """,
+            (lesson_id, uid),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
+        conn.execute("DELETE FROM articles WHERE id = ? AND user_id = ?", (row["article_id"], uid))
         conn.commit()
         return {"deleted": True}
     finally:
@@ -327,10 +689,13 @@ def delete_lesson(lesson_id: int) -> dict[str, bool]:
 
 
 @app.get("/api/rss/sources")
-def get_rss_sources() -> list[dict[str, Any]]:
+def get_rss_sources(user: dict[str, str] | None = Depends(get_current_user)) -> list[dict[str, Any]]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        rows = conn.execute("SELECT * FROM rss_sources ORDER BY id ASC").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM rss_sources WHERE user_id = ? ORDER BY id ASC", (uid,)
+        ).fetchall()
         return [
             {
                 "id": r["id"],
@@ -347,17 +712,21 @@ def get_rss_sources() -> list[dict[str, Any]]:
 
 
 @app.post("/api/rss/sources")
-def create_rss_source(payload: RssSourceCreate) -> dict[str, Any]:
+def create_rss_source(
+    payload: RssSourceCreate, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
         now = datetime.now(timezone.utc).isoformat()
         try:
             cur = conn.execute(
                 """
-                INSERT INTO rss_sources (name, url, description, category, auto_fetch, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO rss_sources (user_id, name, url, description, category, auto_fetch, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    uid,
                     payload.name.strip(),
                     payload.url.strip(),
                     payload.description.strip(),
@@ -383,15 +752,22 @@ def create_rss_source(payload: RssSourceCreate) -> dict[str, Any]:
 
 
 @app.patch("/api/rss/sources/{source_id}")
-def toggle_rss_source(source_id: int, payload: RssSourcePatch) -> dict[str, Any]:
+def toggle_rss_source(
+    source_id: int,
+    payload: RssSourcePatch,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        row = conn.execute("SELECT id FROM rss_sources WHERE id = ?", (source_id,)).fetchone()
+        row = conn.execute(
+            "SELECT id FROM rss_sources WHERE id = ? AND user_id = ?", (source_id, uid)
+        ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy nguồn RSS")
         conn.execute(
-            "UPDATE rss_sources SET auto_fetch = ? WHERE id = ?",
-            (1 if payload.auto_fetch else 0, source_id),
+            "UPDATE rss_sources SET auto_fetch = ? WHERE id = ? AND user_id = ?",
+            (1 if payload.auto_fetch else 0, source_id, uid),
         )
         conn.commit()
         updated = conn.execute("SELECT * FROM rss_sources WHERE id = ?", (source_id,)).fetchone()
@@ -408,10 +784,15 @@ def toggle_rss_source(source_id: int, payload: RssSourcePatch) -> dict[str, Any]
 
 
 @app.delete("/api/rss/sources/{source_id}")
-def delete_rss_source(source_id: int) -> dict[str, bool]:
+def delete_rss_source(
+    source_id: int, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, bool]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        cur = conn.execute("DELETE FROM rss_sources WHERE id = ?", (source_id,))
+        cur = conn.execute(
+            "DELETE FROM rss_sources WHERE id = ? AND user_id = ?", (source_id, uid)
+        )
         conn.commit()
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Không tìm thấy nguồn RSS")
@@ -421,7 +802,10 @@ def delete_rss_source(source_id: int) -> dict[str, bool]:
 
 
 @app.post("/api/ingest/text")
-async def ingest_text(payload: IngestTextRequest) -> dict[str, Any]:
+async def ingest_text(
+    payload: IngestTextRequest, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     paragraphs = clean_html_to_paragraphs(payload.raw_text)
     if not paragraphs:
         raise HTTPException(status_code=400, detail="Văn bản quá ngắn hoặc không hợp lệ.")
@@ -442,38 +826,51 @@ async def ingest_text(payload: IngestTextRequest) -> dict[str, Any]:
             }
             for idx, ch in enumerate(chunks)
         ]
-        created_lessons = await _save_articles_as_lessons(conn, articles, payload.auto_scaffold)
+        created_lessons = await _save_articles_as_lessons(conn, articles, payload.auto_scaffold, uid)
         return {"created_count": len(created_lessons), "lesson_ids": created_lessons}
     finally:
         conn.close()
 
 
 @app.post("/api/ingest/rss")
-async def ingest_rss(payload: IngestRssRequest) -> dict[str, Any]:
+async def ingest_rss(
+    payload: IngestRssRequest, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        existing_rows = conn.execute("SELECT source_url FROM articles WHERE source_url != ''").fetchall()
+        existing_rows = conn.execute(
+            "SELECT source_url FROM articles WHERE source_url != '' AND user_id = ?", (uid,)
+        ).fetchall()
         existing_urls = {r["source_url"] for r in existing_rows}
         articles = await fetch_rss_articles(
             payload.feed_url, payload.source_name, payload.limit, existing_urls=existing_urls
         )
         if not articles:
             raise HTTPException(status_code=404, detail="Không có bài mới nào từ nguồn RSS này.")
-        created_lessons = await _save_articles_as_lessons(conn, articles, payload.auto_scaffold)
+        created_lessons = await _save_articles_as_lessons(conn, articles, payload.auto_scaffold, uid)
         return {"created_count": len(created_lessons), "lesson_ids": created_lessons}
     finally:
         conn.close()
 
 
 @app.post("/api/ingest/rss/auto")
-async def auto_ingest_rss(payload: AutoIngestRssRequest) -> dict[str, Any]:
+async def auto_ingest_rss(
+    payload: AutoIngestRssRequest, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        enabled_sources = conn.execute("SELECT * FROM rss_sources WHERE auto_fetch = 1 ORDER BY id ASC").fetchall()
+        enabled_sources = conn.execute(
+            "SELECT * FROM rss_sources WHERE auto_fetch = 1 AND user_id = ? ORDER BY id ASC",
+            (uid,),
+        ).fetchall()
         if not enabled_sources:
             raise HTTPException(status_code=400, detail="Chưa có nguồn RSS nào được bật 'Nạp tự động'.")
 
-        existing_rows = conn.execute("SELECT source_url FROM articles WHERE source_url != ''").fetchall()
+        existing_rows = conn.execute(
+            "SELECT source_url FROM articles WHERE source_url != '' AND user_id = ?", (uid,)
+        ).fetchall()
         existing_urls = {r["source_url"] for r in existing_rows}
 
         collected: list[dict[str, Any]] = []
@@ -500,7 +897,7 @@ async def auto_ingest_rss(payload: AutoIngestRssRequest) -> dict[str, Any]:
         if not collected:
             return {"created_count": 0, "lesson_ids": [], "sources_checked": sources_checked}
 
-        created_lessons = await _save_articles_as_lessons(conn, collected, payload.auto_scaffold)
+        created_lessons = await _save_articles_as_lessons(conn, collected, payload.auto_scaffold, uid)
         return {
             "created_count": len(created_lessons),
             "lesson_ids": created_lessons,
@@ -511,20 +908,23 @@ async def auto_ingest_rss(payload: AutoIngestRssRequest) -> dict[str, Any]:
 
 
 @app.post("/api/lessons/{lesson_id}/scaffold")
-async def regenerate_scaffold(lesson_id: int) -> dict[str, Any]:
+async def regenerate_scaffold(
+    lesson_id: int, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
         row = conn.execute(
             """
             SELECT l.id, a.raw_text FROM lessons l
             JOIN articles a ON a.id = l.article_id
-            WHERE l.id = ?
+            WHERE l.id = ? AND a.user_id = ?
             """,
-            (lesson_id,),
+            (lesson_id, uid),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
-        config = _get_settings_dict(conn)
+        config = _get_settings_dict(conn, uid)
         try:
             scaffold = await generate_scaffolding(row["raw_text"], config)
         except LlmApiError as exc:
@@ -551,24 +951,29 @@ async def regenerate_scaffold(lesson_id: int) -> dict[str, Any]:
 
 
 @app.post("/api/lessons/{lesson_id}/diagnose")
-async def diagnose_lesson_round_1(lesson_id: int, payload: DraftRequest) -> dict[str, Any]:
+async def diagnose_lesson_round_1(
+    lesson_id: int,
+    payload: DraftRequest,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
     if not payload.user_translation.strip():
         raise HTTPException(status_code=400, detail="Vui lòng nhập bản dịch nháp trước khi chấm.")
 
+    uid = _user_id(user)
     conn = get_connection()
     try:
         row = conn.execute(
             """
             SELECT l.id, l.vocab_hints_json, a.raw_text FROM lessons l
             JOIN articles a ON a.id = l.article_id
-            WHERE l.id = ?
+            WHERE l.id = ? AND a.user_id = ?
             """,
-            (lesson_id,),
+            (lesson_id, uid),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
 
-        config = _get_settings_dict(conn)
+        config = _get_settings_dict(conn, uid)
         vocab_hints = json.loads(row["vocab_hints_json"] or "[]")
         source_text = (payload.target_sentence or "").strip() or row["raw_text"]
         try:
@@ -593,7 +998,7 @@ async def diagnose_lesson_round_1(lesson_id: int, payload: DraftRequest) -> dict
             ),
         )
         conn.execute("UPDATE lessons SET status = 'drafting' WHERE id = ?", (lesson_id,))
-        _record_study_day(conn)
+        _record_study_day(conn, user_id=uid)
         conn.commit()
         return result
     finally:
@@ -601,19 +1006,24 @@ async def diagnose_lesson_round_1(lesson_id: int, payload: DraftRequest) -> dict
 
 
 @app.post("/api/lessons/{lesson_id}/revise")
-async def revise_lesson_round_2(lesson_id: int, payload: DraftRequest) -> dict[str, Any]:
+async def revise_lesson_round_2(
+    lesson_id: int,
+    payload: DraftRequest,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
     if not payload.user_translation.strip():
         raise HTTPException(status_code=400, detail="Vui lòng nhập bản tự sửa trước khi nộp Lượt 2.")
 
+    uid = _user_id(user)
     conn = get_connection()
     try:
         row = conn.execute(
             """
             SELECT l.id, l.vocab_hints_json, a.raw_text FROM lessons l
             JOIN articles a ON a.id = l.article_id
-            WHERE l.id = ?
+            WHERE l.id = ? AND a.user_id = ?
             """,
-            (lesson_id,),
+            (lesson_id, uid),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
@@ -624,7 +1034,7 @@ async def revise_lesson_round_2(lesson_id: int, payload: DraftRequest) -> dict[s
         ).fetchone()
         prev_errors = json.loads(prev_attempt["mqm_errors_json"]) if prev_attempt else []
         vocab_hints = json.loads(row["vocab_hints_json"] or "[]")
-        config = _get_settings_dict(conn)
+        config = _get_settings_dict(conn, uid)
         source_text = (payload.target_sentence or "").strip() or row["raw_text"]
 
         try:
@@ -657,13 +1067,15 @@ async def revise_lesson_round_2(lesson_id: int, payload: DraftRequest) -> dict[s
         for card in result.get("anki_cards", []):
             ccur = conn.execute(
                 """
-                INSERT INTO flashcards (lesson_id, front_vi, back_en, note, anki_synced, created_at)
-                VALUES (?, ?, ?, ?, 0, ?)
+                INSERT INTO flashcards (user_id, lesson_id, front_vi, back_en, pos, note, anki_synced, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (
+                    uid,
                     lesson_id,
                     card.get("front_vi", ""),
                     card.get("back_en", ""),
+                    card.get("pos", ""),
                     card.get("note", ""),
                     now,
                 ),
@@ -674,13 +1086,14 @@ async def revise_lesson_round_2(lesson_id: int, payload: DraftRequest) -> dict[s
                     "lesson_id": lesson_id,
                     "front_vi": card.get("front_vi", ""),
                     "back_en": card.get("back_en", ""),
+                    "pos": card.get("pos", ""),
                     "note": card.get("note", ""),
                     "anki_synced": False,
                 }
             )
 
         conn.execute("UPDATE lessons SET status = 'completed' WHERE id = ?", (lesson_id,))
-        _record_study_day(conn)
+        _record_study_day(conn, user_id=uid)
         conn.commit()
         result["saved_cards"] = saved_cards
         return result
@@ -689,7 +1102,10 @@ async def revise_lesson_round_2(lesson_id: int, payload: DraftRequest) -> dict[s
 
 
 @app.post("/api/translate")
-async def translate_passage(payload: TranslateRequest) -> dict[str, Any]:
+async def translate_passage(
+    payload: TranslateRequest, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     text = payload.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Vui lòng nhập văn bản cần dịch.")
@@ -702,14 +1118,14 @@ async def translate_passage(payload: TranslateRequest) -> dict[str, Any]:
 
     conn = get_connection()
     try:
-        config = _get_settings_dict(conn)
+        config = _get_settings_dict(conn, uid)
         try:
             result = await translate_text(text, source_lang, target_lang, tone, config)
         except LlmApiError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
         if not result.get("offline", False):
-            _record_study_day(conn)
+            _record_study_day(conn, user_id=uid)
             conn.commit()
 
         return {
@@ -726,22 +1142,25 @@ async def translate_passage(payload: TranslateRequest) -> dict[str, Any]:
 
 
 @app.post("/api/vocab/explain")
-async def explain_vocab(payload: VocabExplainRequest) -> dict[str, Any]:
+async def explain_vocab(
+    payload: VocabExplainRequest, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
     if not payload.term.strip():
         raise HTTPException(status_code=400, detail="Vui lòng cung cấp từ hoặc cụm từ cần tra nghĩa.")
 
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        config = _get_settings_dict(conn)
+        config = _get_settings_dict(conn, uid)
         vi_context = payload.vietnamese_context.strip()
         if not vi_context and payload.lesson_id is not None:
             row = conn.execute(
                 """
                 SELECT a.raw_text FROM lessons l
                 JOIN articles a ON a.id = l.article_id
-                WHERE l.id = ?
+                WHERE l.id = ? AND a.user_id = ?
                 """,
-                (payload.lesson_id,),
+                (payload.lesson_id, uid),
             ).fetchone()
             if row:
                 vi_context = row["raw_text"]
@@ -754,6 +1173,7 @@ async def explain_vocab(payload: VocabExplainRequest) -> dict[str, Any]:
         )
         return {
             "meaning_vi": result.get("meaning_vi", ""),
+            "pos": result.get("pos", ""),
             "note": result.get("note", ""),
             "example_en": payload.english_sentence.strip(),
             "offline": bool(result.get("offline", False)),
@@ -763,7 +1183,8 @@ async def explain_vocab(payload: VocabExplainRequest) -> dict[str, Any]:
 
 
 @app.get("/api/flashcards")
-def list_flashcards() -> list[dict[str, Any]]:
+def list_flashcards(user: dict[str, str] | None = Depends(get_current_user)) -> list[dict[str, Any]]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
         rows = conn.execute(
@@ -772,8 +1193,10 @@ def list_flashcards() -> list[dict[str, Any]]:
             FROM flashcards f
             JOIN lessons l ON l.id = f.lesson_id
             JOIN articles a ON a.id = l.article_id
+            WHERE a.user_id = ?
             ORDER BY f.id DESC
-            """
+            """,
+            (uid,),
         ).fetchall()
         return [
             {
@@ -782,6 +1205,7 @@ def list_flashcards() -> list[dict[str, Any]]:
                 "lesson_title": r["lesson_title"],
                 "front_vi": r["front_vi"],
                 "back_en": r["back_en"],
+                "pos": r["pos"] if "pos" in r.keys() else "",
                 "note": r["note"],
                 "anki_synced": bool(r["anki_synced"]),
                 "created_at": r["created_at"],
@@ -792,15 +1216,16 @@ def list_flashcards() -> list[dict[str, Any]]:
         conn.close()
 
 
-def _get_or_create_quick_translate_lesson(conn: Any) -> int:
+def _get_or_create_quick_translate_lesson(conn: Any, user_id: str = "") -> int:
     row = conn.execute(
         """
         SELECT l.id FROM lessons l
         JOIN articles a ON a.id = l.article_id
-        WHERE a.source_name = 'Dịch Nhanh'
+        WHERE a.source_name = 'Dịch Nhanh' AND a.user_id = ?
         ORDER BY l.id ASC
         LIMIT 1
-        """
+        """,
+        (user_id,),
     ).fetchone()
     if row:
         return int(row["id"])
@@ -808,10 +1233,10 @@ def _get_or_create_quick_translate_lesson(conn: Any) -> int:
     now = datetime.now(timezone.utc).isoformat()
     art_cur = conn.execute(
         """
-        INSERT INTO articles (title, source_name, source_url, author, raw_text, word_count, created_at)
-        VALUES (?, 'Dịch Nhanh', '', 'DailyTranslate', ?, 0, ?)
+        INSERT INTO articles (user_id, title, source_name, source_url, author, raw_text, word_count, created_at)
+        VALUES (?, ?, 'Dịch Nhanh', '', 'DailyTranslate', ?, 0, ?)
         """,
-        ("Từ vựng Dịch Nhanh (Anh ↔ Việt)", "Kho từ vựng lưu từ trang Dịch Nhanh.", now),
+        (user_id, "Từ vựng Dịch Nhanh (Anh ↔ Việt)", "Kho từ vựng lưu từ trang Dịch Nhanh.", now),
     )
     lesson_cur = conn.execute(
         """
@@ -824,9 +1249,13 @@ def _get_or_create_quick_translate_lesson(conn: Any) -> int:
 
 
 @app.post("/api/flashcards")
-def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
+def create_flashcard(
+    payload: FlashcardCreate, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     front_vi = payload.front_vi.strip()
     back_en = payload.back_en.strip()
+    pos = payload.pos.strip()
     note = payload.note.strip()
     if not front_vi or not back_en:
         raise HTTPException(status_code=400, detail="Vui lòng nhập đầy đủ từ vựng và nghĩa.")
@@ -834,21 +1263,30 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
     conn = get_connection()
     try:
         if payload.lesson_id is not None:
-            row = conn.execute("SELECT id FROM lessons WHERE id = ?", (payload.lesson_id,)).fetchone()
+            row = conn.execute(
+                """
+                SELECT l.id FROM lessons l
+                JOIN articles a ON a.id = l.article_id
+                WHERE l.id = ? AND a.user_id = ?
+                """,
+                (payload.lesson_id, uid),
+            ).fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
             target_lesson_id = payload.lesson_id
         else:
-            target_lesson_id = _get_or_create_quick_translate_lesson(conn)
+            target_lesson_id = _get_or_create_quick_translate_lesson(conn, uid)
 
         existing = conn.execute(
             """
-            SELECT * FROM flashcards
-            WHERE LOWER(TRIM(back_en)) = LOWER(?)
-            ORDER BY id DESC
+            SELECT f.* FROM flashcards f
+            JOIN lessons l ON l.id = f.lesson_id
+            JOIN articles a ON a.id = l.article_id
+            WHERE LOWER(TRIM(f.back_en)) = LOWER(?) AND a.user_id = ?
+            ORDER BY f.id DESC
             LIMIT 1
             """,
-            (back_en,),
+            (back_en, uid),
         ).fetchone()
         if existing:
             return {
@@ -856,6 +1294,7 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
                 "lesson_id": existing["lesson_id"],
                 "front_vi": existing["front_vi"],
                 "back_en": existing["back_en"],
+                "pos": existing["pos"] if "pos" in existing.keys() else "",
                 "note": existing["note"],
                 "anki_synced": bool(existing["anki_synced"]),
                 "created_at": existing["created_at"],
@@ -865,13 +1304,15 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
         cur = conn.execute(
             """
-            INSERT INTO flashcards (lesson_id, front_vi, back_en, note, anki_synced, created_at)
-            VALUES (?, ?, ?, ?, 0, ?)
+            INSERT INTO flashcards (user_id, lesson_id, front_vi, back_en, pos, note, anki_synced, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 0, ?)
             """,
             (
+                uid,
                 target_lesson_id,
                 front_vi,
                 back_en,
+                pos,
                 note,
                 now,
             ),
@@ -882,6 +1323,7 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
             "lesson_id": target_lesson_id,
             "front_vi": front_vi,
             "back_en": back_en,
+            "pos": pos,
             "note": note,
             "anki_synced": False,
             "created_at": now,
@@ -892,10 +1334,21 @@ def create_flashcard(payload: FlashcardCreate) -> dict[str, Any]:
 
 
 @app.delete("/api/flashcards")
-def delete_all_flashcards() -> dict[str, int]:
+def delete_all_flashcards(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, int]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        cur = conn.execute("DELETE FROM flashcards")
+        cur = conn.execute(
+            """
+            DELETE FROM flashcards
+            WHERE lesson_id IN (
+                SELECT l.id FROM lessons l
+                JOIN articles a ON a.id = l.article_id
+                WHERE a.user_id = ?
+            )
+            """,
+            (uid,),
+        )
         conn.commit()
         return {"deleted_count": cur.rowcount or 0}
     finally:
@@ -903,10 +1356,23 @@ def delete_all_flashcards() -> dict[str, int]:
 
 
 @app.delete("/api/flashcards/{card_id}")
-def delete_flashcard(card_id: int) -> dict[str, bool]:
+def delete_flashcard(
+    card_id: int, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, bool]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        conn.execute("DELETE FROM flashcards WHERE id = ?", (card_id,))
+        conn.execute(
+            """
+            DELETE FROM flashcards
+            WHERE id = ? AND lesson_id IN (
+                SELECT l.id FROM lessons l
+                JOIN articles a ON a.id = l.article_id
+                WHERE a.user_id = ?
+            )
+            """,
+            (card_id, uid),
+        )
         conn.commit()
         return {"deleted": True}
     finally:
@@ -914,27 +1380,45 @@ def delete_flashcard(card_id: int) -> dict[str, bool]:
 
 
 @app.get("/api/anki/status")
-async def anki_status() -> dict[str, Any]:
+async def anki_status(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        config = _get_settings_dict(conn)
+        config = _get_settings_dict(conn, uid)
         return await check_anki_connection(config.get("anki_url", "http://127.0.0.1:8765"))
     finally:
         conn.close()
 
 
 @app.post("/api/anki/sync")
-async def anki_sync(payload: AnkiSyncRequest) -> dict[str, Any]:
+async def anki_sync(
+    payload: AnkiSyncRequest, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        config = _get_settings_dict(conn)
+        config = _get_settings_dict(conn, uid)
         if payload.card_ids:
             placeholders = ",".join("?" for _ in payload.card_ids)
             rows = conn.execute(
-                f"SELECT * FROM flashcards WHERE id IN ({placeholders})", payload.card_ids
+                f"""
+                SELECT f.* FROM flashcards f
+                JOIN lessons l ON l.id = f.lesson_id
+                JOIN articles a ON a.id = l.article_id
+                WHERE f.id IN ({placeholders}) AND a.user_id = ?
+                """,
+                [*payload.card_ids, uid],
             ).fetchall()
         else:
-            rows = conn.execute("SELECT * FROM flashcards WHERE anki_synced = 0").fetchall()
+            rows = conn.execute(
+                """
+                SELECT f.* FROM flashcards f
+                JOIN lessons l ON l.id = f.lesson_id
+                JOIN articles a ON a.id = l.article_id
+                WHERE f.anki_synced = 0 AND a.user_id = ?
+                """,
+                (uid,),
+            ).fetchall()
 
         cards = [dict(r) for r in rows]
         if not cards:
@@ -963,24 +1447,29 @@ class StreakCheckinRequest(BaseModel):
 
 
 @app.get("/api/streak")
-def get_streak() -> dict[str, Any]:
+def get_streak(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        return _compute_streak(conn)
+        return _compute_streak(conn, uid)
     finally:
         conn.close()
 
 
 @app.post("/api/streak/checkin")
-def checkin_streak(payload: StreakCheckinRequest | None = None) -> dict[str, Any]:
+def checkin_streak(
+    payload: StreakCheckinRequest | None = None,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
         target = payload.study_date if payload and payload.study_date else None
         if target:
             date.fromisoformat(target)  # Validate YYYY-MM-DD
-        _record_study_day(conn, target)
+        _record_study_day(conn, target, uid)
         conn.commit()
-        return _compute_streak(conn)
+        return _compute_streak(conn, uid)
     except ValueError:
         raise HTTPException(status_code=400, detail="Định dạng ngày không hợp lệ (cần YYYY-MM-DD).")
     finally:
@@ -988,20 +1477,24 @@ def checkin_streak(payload: StreakCheckinRequest | None = None) -> dict[str, Any
 
 
 @app.get("/api/supabase/status")
-async def supabase_status() -> dict[str, Any]:
+async def supabase_status(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        cfg = _get_settings_dict(conn)
+        cfg = _get_settings_dict(conn, uid)
     finally:
         conn.close()
     return await test_supabase_connection(cfg.get("supabase_url", ""), cfg.get("supabase_key", ""))
 
 
 @app.post("/api/flashcards/sync-supabase")
-async def sync_flashcards_supabase(payload: AnkiSyncRequest) -> dict[str, Any]:
+async def sync_flashcards_supabase(
+    payload: AnkiSyncRequest, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        cfg = _get_settings_dict(conn)
+        cfg = _get_settings_dict(conn, uid)
         if payload.card_ids:
             placeholders = ",".join("?" for _ in payload.card_ids)
             rows = conn.execute(
@@ -1010,16 +1503,23 @@ async def sync_flashcards_supabase(payload: AnkiSyncRequest) -> dict[str, Any]:
                 FROM flashcards f
                 JOIN lessons l ON l.id = f.lesson_id
                 JOIN articles a ON a.id = l.article_id
-                WHERE f.id IN ({placeholders})
+                WHERE f.id IN ({placeholders}) AND a.user_id = ?
                 ORDER BY f.id DESC
                 """,
-                payload.card_ids,
+                [*payload.card_ids, uid],
             ).fetchall()
         else:
             target_lesson_id = payload.lesson_id
             if target_lesson_id is None:
                 latest_row = conn.execute(
-                    "SELECT lesson_id FROM flashcards ORDER BY id DESC LIMIT 1"
+                    """
+                    SELECT f.lesson_id FROM flashcards f
+                    JOIN lessons l ON l.id = f.lesson_id
+                    JOIN articles a ON a.id = l.article_id
+                    WHERE a.user_id = ?
+                    ORDER BY f.id DESC LIMIT 1
+                    """,
+                    (uid,),
                 ).fetchone()
                 target_lesson_id = latest_row["lesson_id"] if latest_row else None
 
@@ -1030,10 +1530,10 @@ async def sync_flashcards_supabase(payload: AnkiSyncRequest) -> dict[str, Any]:
                     FROM flashcards f
                     JOIN lessons l ON l.id = f.lesson_id
                     JOIN articles a ON a.id = l.article_id
-                    WHERE f.lesson_id = ?
+                    WHERE f.lesson_id = ? AND a.user_id = ?
                     ORDER BY f.id DESC
                     """,
-                    (target_lesson_id,),
+                    (target_lesson_id, uid),
                 ).fetchall()
             else:
                 rows = []
@@ -1157,14 +1657,35 @@ async def sync_flashcards_supabase(payload: AnkiSyncRequest) -> dict[str, Any]:
 
 
 @app.get("/api/analytics")
-def get_analytics() -> dict[str, Any]:
+def get_analytics(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
         completed_lessons = conn.execute(
-            "SELECT COUNT(*) FROM lessons WHERE status = 'completed'"
+            """
+            SELECT COUNT(*) FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE l.status = 'completed' AND a.user_id = ?
+            """,
+            (uid,),
         ).fetchone()[0]
-        total_lessons = conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
-        total_flashcards = conn.execute("SELECT COUNT(*) FROM flashcards").fetchone()[0]
+        total_lessons = conn.execute(
+            """
+            SELECT COUNT(*) FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE a.user_id = ?
+            """,
+            (uid,),
+        ).fetchone()[0]
+        total_flashcards = conn.execute(
+            """
+            SELECT COUNT(*) FROM flashcards f
+            JOIN lessons l ON l.id = f.lesson_id
+            JOIN articles a ON a.id = l.article_id
+            WHERE a.user_id = ?
+            """,
+            (uid,),
+        ).fetchone()[0]
 
         attempt_rows = conn.execute(
             """
@@ -1172,8 +1693,10 @@ def get_analytics() -> dict[str, Any]:
             FROM attempts att
             JOIN lessons l ON l.id = att.lesson_id
             JOIN articles a ON a.id = l.article_id
+            WHERE a.user_id = ?
             ORDER BY att.id ASC
-            """
+            """,
+            (uid,),
         ).fetchall()
 
         accuracy_err = 0
@@ -1252,24 +1775,33 @@ def get_analytics() -> dict[str, Any]:
 
 
 @app.get("/api/settings")
-def get_settings() -> dict[str, str]:
+def get_settings(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, str]:
+    uid = _user_id(user)
     conn = get_connection()
     try:
-        return _get_settings_dict(conn)
+        return _get_public_settings_dict(conn, uid)
     finally:
         conn.close()
 
 
 @app.post("/api/settings")
-def update_settings(payload: SettingsUpdate) -> dict[str, str]:
+def update_settings(
+    payload: SettingsUpdate, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, str]:
+    uid = _user_id(user)
+    scope_id = uid or "guest"
     conn = get_connection()
     try:
         for key, value in payload.model_dump().items():
             conn.execute(
-                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (key, value),
+                """
+                INSERT INTO user_settings (user_id, key, value)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value
+                """,
+                (scope_id, key, value),
             )
         conn.commit()
-        return _get_settings_dict(conn)
+        return _get_public_settings_dict(conn, uid)
     finally:
         conn.close()
