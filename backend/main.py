@@ -694,7 +694,7 @@ def get_public_lesson(slug_or_id: str) -> dict[str, Any]:
 @app.get("/api/sitemap.xml")
 def get_dynamic_sitemap() -> Response:
     """Dynamically generate sitemap.xml including static pages and public lessons."""
-    base_url = os.environ.get("PUBLIC_SITE_URL", "https://dailytranslate.pages.dev").strip().rstrip("/")
+    base_url = os.environ.get("PUBLIC_SITE_URL", "https://dailytranslate.haxuankhang194.workers.dev").strip().rstrip("/")
     static_routes = [
         ("/", "daily", "1.0"),
         ("/luyen-dich", "daily", "0.9"),

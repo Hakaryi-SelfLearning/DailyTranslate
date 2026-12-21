@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, "..", "dist");
-const SITE_URL = (process.env.SITE_URL || "https://dailytranslate.pages.dev")
+const SITE_URL = (process.env.SITE_URL || "https://dailytranslate.haxuankhang194.workers.dev")
   .trim()
   .replace(/\/+$/, "");
 

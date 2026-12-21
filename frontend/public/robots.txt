@@ -3,4 +3,4 @@ Allow: /
 Disallow: /api/
 Disallow: /cai-dat
 
-Sitemap: https://dailytranslate.pages.dev/sitemap.xml
+Sitemap: https://dailytranslate.haxuankhang194.workers.dev/sitemap.xml
