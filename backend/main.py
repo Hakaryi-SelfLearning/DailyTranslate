@@ -11,11 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from database import get_connection, init_db, seed_sample_data
+from database import get_connection, init_db, seed_admin_from_file, seed_sample_data
 from services.anki_service import check_anki_connection, sync_cards_to_anki
 from services.auth_service import (
     AuthApiError,
     LOCAL_TOKEN_PREFIX,
+    bootstrap_admin_from_env,
     get_supabase_auth_config,
     login_local_user,
     supabase_login,
@@ -72,6 +73,18 @@ app.add_middleware(
 def on_startup() -> None:
     init_db()
     seed_sample_data()
+    conn = get_connection()
+    try:
+        has_env_admin = bootstrap_admin_from_env(conn)
+        has_db_admin = bool(
+            conn.execute(
+                "SELECT 1 FROM local_users WHERE id = 'local-admin' LIMIT 1"
+            ).fetchone()
+        )
+    finally:
+        conn.close()
+    if has_env_admin or has_db_admin:
+        seed_admin_from_file(user_id="local-admin")
 
 
 async def get_current_user(request: Request) -> dict[str, str] | None:
