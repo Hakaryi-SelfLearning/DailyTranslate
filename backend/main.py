@@ -2,11 +2,13 @@ import asyncio
 import json
 import os
 import re
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from xml.sax.saxutils import escape as xml_escape
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from database import get_connection, init_db, seed_sample_data
@@ -44,14 +46,22 @@ from services.vietnamese_chunker import chunk_paragraphs, clean_html_to_paragrap
 
 app = FastAPI(title="DailyTranslate Local API", version="1.1.0")
 
+_DEFAULT_CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
+]
+_env_cors = [
+    origin.strip().rstrip("/")
+    for origin in os.environ.get("CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+_cors_origins = list(dict.fromkeys([*_DEFAULT_CORS_ORIGINS, *_env_cors]))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3001",
-        "http://127.0.0.1:3001",
-    ],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -545,6 +555,183 @@ async def auth_recover(payload: AuthRecoverRequest) -> dict[str, Any]:
 @app.get("/api/auth/me")
 async def auth_me(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
     return {"user": user}
+
+
+def _slugify(text: str) -> str:
+    """Create an ASCII SEO-friendly URL slug from Vietnamese text."""
+    normalized = unicodedata.normalize("NFD", (text or "").lower().replace("đ", "d"))
+    ascii_only = "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_only).strip("-")
+    return slug or "bai-hoc"
+
+
+def _lesson_slug(lesson_id: int, title: str) -> str:
+    return f"{_slugify(title)}-{lesson_id}"
+
+
+def _extract_lesson_id_from_slug(slug_or_id: str) -> int | None:
+    clean = (slug_or_id or "").strip()
+    if clean.isdigit():
+        return int(clean)
+    m = re.search(r"-(\d+)$", clean)
+    return int(m.group(1)) if m else None
+
+
+def _build_cover_url(cover_key: str) -> str | None:
+    if not cover_key:
+        return None
+    fname = find_cover_filename(cover_key)
+    return f"/api/covers/{fname}" if fname else None
+
+
+@app.get("/api/public/lessons")
+def list_public_lessons() -> list[dict[str, Any]]:
+    """Return read-only public/guest lessons for SEO listing and sitemap discovery."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT l.id, l.topic_domain, l.topic_register, l.created_at,
+                   a.title, a.source_name, a.raw_text, a.word_count, a.cover_key
+            FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE a.source_name != 'Dịch Nhanh' AND a.user_id = ''
+            ORDER BY l.id DESC
+            """
+        ).fetchall()
+        items: list[dict[str, Any]] = []
+        for r in rows:
+            raw = (r["raw_text"] or "").strip()
+            excerpt = (raw[:160].rsplit(" ", 1)[0] + "…") if len(raw) > 160 else raw
+            items.append(
+                {
+                    "id": r["id"],
+                    "slug": _lesson_slug(r["id"], r["title"]),
+                    "title": r["title"],
+                    "source_name": r["source_name"],
+                    "topic_domain": r["topic_domain"] or "Đời sống",
+                    "topic_register": r["topic_register"] or "reflective",
+                    "word_count": r["word_count"],
+                    "excerpt": excerpt,
+                    "cover_url": _build_cover_url(r["cover_key"]),
+                    "created_at": r["created_at"],
+                }
+            )
+        return items
+    finally:
+        conn.close()
+
+
+@app.get("/api/public/lessons/{slug_or_id}")
+def get_public_lesson(slug_or_id: str) -> dict[str, Any]:
+    """Return a single read-only public/guest lesson by slug or numeric ID."""
+    lesson_id = _extract_lesson_id_from_slug(slug_or_id)
+    if lesson_id is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
+
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            """
+            SELECT l.id, l.topic_domain, l.topic_register, l.vocab_hints_json,
+                   l.grammar_hints_json, l.created_at,
+                   a.title, a.source_name, a.source_url, a.author,
+                   a.raw_text, a.word_count, a.cover_key
+            FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE l.id = ? AND a.source_name != 'Dịch Nhanh' AND a.user_id = ''
+            """,
+            (lesson_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy bài học công khai")
+
+        try:
+            vocab_hints = json.loads(row["vocab_hints_json"] or "[]")
+        except Exception:
+            vocab_hints = []
+        try:
+            grammar_hints = json.loads(row["grammar_hints_json"] or "[]")
+        except Exception:
+            grammar_hints = []
+
+        raw = (row["raw_text"] or "").strip()
+        excerpt = (raw[:160].rsplit(" ", 1)[0] + "…") if len(raw) > 160 else raw
+        return {
+            "id": row["id"],
+            "slug": _lesson_slug(row["id"], row["title"]),
+            "title": row["title"],
+            "source_name": row["source_name"],
+            "source_url": row["source_url"],
+            "author": row["author"],
+            "topic_domain": row["topic_domain"] or "Đời sống",
+            "topic_register": row["topic_register"] or "reflective",
+            "raw_text": raw,
+            "excerpt": excerpt,
+            "word_count": row["word_count"],
+            "cover_url": _build_cover_url(row["cover_key"]),
+            "vocab_hints": vocab_hints,
+            "grammar_hints": grammar_hints,
+            "created_at": row["created_at"],
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/api/sitemap.xml")
+def get_dynamic_sitemap() -> Response:
+    """Dynamically generate sitemap.xml including static pages and public lessons."""
+    base_url = os.environ.get("PUBLIC_SITE_URL", "https://dailytranslate.pages.dev").strip().rstrip("/")
+    static_routes = [
+        ("/", "daily", "1.0"),
+        ("/luyen-dich", "daily", "0.9"),
+        ("/dich-nhanh", "weekly", "0.8"),
+        ("/kho-bai-hoc", "daily", "0.8"),
+        ("/the-nho", "weekly", "0.7"),
+        ("/thong-ke", "weekly", "0.5"),
+    ]
+    urls: list[str] = []
+    for path, changefreq, priority in static_routes:
+        urls.append(
+            f"  <url>\n"
+            f"    <loc>{xml_escape(base_url + path)}</loc>\n"
+            f"    <changefreq>{changefreq}</changefreq>\n"
+            f"    <priority>{priority}</priority>\n"
+            f"  </url>"
+        )
+
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT l.id, l.created_at, a.title
+            FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE a.source_name != 'Dịch Nhanh' AND a.user_id = ''
+            ORDER BY l.id DESC
+            """
+        ).fetchall()
+        for r in rows:
+            slug = _lesson_slug(r["id"], r["title"])
+            lastmod = (r["created_at"] or "")[:10]
+            lastmod_tag = f"\n    <lastmod>{xml_escape(lastmod)}</lastmod>" if re.match(r"^\d{4}-\d{2}-\d{2}$", lastmod) else ""
+            urls.append(
+                f"  <url>\n"
+                f"    <loc>{xml_escape(f'{base_url}/bai-hoc/{slug}')}</loc>{lastmod_tag}\n"
+                f"    <changefreq>monthly</changefreq>\n"
+                f"    <priority>0.7</priority>\n"
+                f"  </url>"
+            )
+    finally:
+        conn.close()
+
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(urls)
+        + "\n</urlset>\n"
+    )
+    return Response(content=xml, media_type="application/xml; charset=utf-8")
 
 
 @app.get("/api/lessons")

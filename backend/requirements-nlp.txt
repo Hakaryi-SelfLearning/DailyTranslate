@@ -1,0 +1,4 @@
+# Optional Vietnamese NLP tokenizer (heavy RAM/disk footprint).
+# Install on local machines or servers with >= 1 GB RAM:
+#   pip install -r requirements-nlp.txt
+underthesea>=6.8.4

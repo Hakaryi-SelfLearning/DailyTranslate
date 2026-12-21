@@ -12,7 +12,8 @@ import type {
   TranslateResponse,
 } from "../types";
 
-const API_BASE = "/api";
+const rawApiBase = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+const API_BASE = rawApiBase || "/api";
 const AUTH_TOKEN_KEY = "dt_auth_token";
 
 export function getAuthToken(): string | null {
@@ -76,6 +77,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email }),
     }),
+  listPublicLessons: () =>
+    request<import("../types").PublicLessonSummary[]>("/public/lessons"),
+  getPublicLesson: (slugOrId: string) =>
+    request<import("../types").PublicLessonDetail>(
+      `/public/lessons/${encodeURIComponent(slugOrId)}`
+    ),
   listLessons: () => request<Lesson[]>("/lessons"),
   getLesson: (id: number) => request<Lesson>(`/lessons/${id}`),
   deleteLesson: (id: number) => request<{ deleted: boolean }>(`/lessons/${id}`, { method: "DELETE" }),
