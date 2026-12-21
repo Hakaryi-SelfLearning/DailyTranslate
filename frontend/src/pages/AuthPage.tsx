@@ -319,7 +319,7 @@ export function AuthPage({ initialMode = "login", onAuthSuccess, onBack }: AuthP
       {/* Center Christmas Illustration */}
       <div className="my-4 flex items-center justify-center">
         <img
-          src="/auth-winter-scene.jpg"
+          src="/auth-winter-scene.webp"
           alt="Minh họa mùa đông DailyTranslate"
           className="w-full max-w-[460px] max-h-[440px] object-contain mix-blend-multiply select-none pointer-events-none"
         />

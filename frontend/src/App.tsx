@@ -8,9 +8,16 @@ import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { AuthPage } from "./pages/AuthPage";
 import { FlashcardsPage } from "./pages/FlashcardsPage";
 import { LibraryPage } from "./pages/LibraryPage";
+import { PublicLessonPage } from "./pages/PublicLessonPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TranslatePage } from "./pages/TranslatePage";
 import { WorkspacePage } from "./pages/WorkspacePage";
+import {
+  TAB_SEO_MAP,
+  applyRouteSeo,
+  parseLessonSlugFromPathname,
+  tabFromPathname,
+} from "./seo";
 import type { AuthUser, Lesson, StreakInfo } from "./types";
 
 const ChristmasSceneOverlay = lazy(() =>
@@ -34,7 +41,40 @@ function getInitialSelectedLessonId(): number | null {
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
-  const [activeTab, setActiveTab] = useState<NavTab>("workspace");
+  const [activeTab, setActiveTabState] = useState<NavTab>(() =>
+    typeof window !== "undefined" ? tabFromPathname(window.location.pathname) : "workspace"
+  );
+  const [publicLessonSlug, setPublicLessonSlug] = useState<string | null>(() =>
+    typeof window !== "undefined" ? parseLessonSlugFromPathname(window.location.pathname) : null
+  );
+
+  const setActiveTab = useCallback((tab: NavTab) => {
+    setPublicLessonSlug(null);
+    setActiveTabState(tab);
+    if (typeof window === "undefined") return;
+    const targetPath = TAB_SEO_MAP[tab].path;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({ tab }, "", targetPath);
+    }
+    applyRouteSeo(tab, targetPath);
+  }, []);
+
+  useEffect(() => {
+    if (!publicLessonSlug) {
+      applyRouteSeo(activeTab, window.location.pathname);
+    }
+    const onPopState = () => {
+      const slug = parseLessonSlugFromPathname(window.location.pathname);
+      setPublicLessonSlug(slug);
+      if (!slug) {
+        const nextTab = tabFromPathname(window.location.pathname);
+        setActiveTabState(nextTab);
+        applyRouteSeo(nextTab, window.location.pathname);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [selectedLessonId, setSelectedLessonId] = useState<number | null>(getInitialSelectedLessonId);
   const [ankiConnected, setAnkiConnected] = useState(false);
@@ -179,36 +219,49 @@ export function App() {
             </div>
           )}
 
-          {activeTab === "workspace" && (
-            <WorkspacePage
-              lessons={lessons}
-              selectedLessonId={selectedLessonId}
-              onSelectLesson={setSelectedLessonId}
-              onRefreshLessons={refreshLessons}
-              onGoToFlashcards={() => setActiveTab("flashcards")}
-              streak={streak}
-              onRefreshStreak={refreshStreak}
-            />
-          )}
-
-          {activeTab === "translate" && <TranslatePage />}
-
-          {activeTab === "library" && (
-            <LibraryPage
-              lessons={lessons}
-              onRefreshLessons={refreshLessons}
-              onOpenLesson={(id) => {
+          {publicLessonSlug ? (
+            <PublicLessonPage
+              slug={publicLessonSlug}
+              onPracticeLesson={(id) => {
                 setSelectedLessonId(id);
                 setActiveTab("workspace");
               }}
+              onBackToLibrary={() => setActiveTab("library")}
             />
+          ) : (
+            <>
+              {activeTab === "workspace" && (
+                <WorkspacePage
+                  lessons={lessons}
+                  selectedLessonId={selectedLessonId}
+                  onSelectLesson={setSelectedLessonId}
+                  onRefreshLessons={refreshLessons}
+                  onGoToFlashcards={() => setActiveTab("flashcards")}
+                  streak={streak}
+                  onRefreshStreak={refreshStreak}
+                />
+              )}
+
+              {activeTab === "translate" && <TranslatePage />}
+
+              {activeTab === "library" && (
+                <LibraryPage
+                  lessons={lessons}
+                  onRefreshLessons={refreshLessons}
+                  onOpenLesson={(id) => {
+                    setSelectedLessonId(id);
+                    setActiveTab("workspace");
+                  }}
+                />
+              )}
+
+              {activeTab === "flashcards" && <FlashcardsPage />}
+
+              {activeTab === "analytics" && <AnalyticsPage />}
+
+              {activeTab === "settings" && <SettingsPage onAnkiStatusChange={setAnkiConnected} />}
+            </>
           )}
-
-          {activeTab === "flashcards" && <FlashcardsPage />}
-
-          {activeTab === "analytics" && <AnalyticsPage />}
-
-          {activeTab === "settings" && <SettingsPage onAnkiStatusChange={setAnkiConnected} />}
         </main>
 
         <StreakCalendarDialog

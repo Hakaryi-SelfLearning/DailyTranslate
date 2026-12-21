@@ -1,0 +1,130 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DIST_DIR = path.resolve(__dirname, "..", "dist");
+const SITE_URL = (process.env.SITE_URL || "https://dailytranslate.pages.dev")
+  .trim()
+  .replace(/\/+$/, "");
+
+const ROUTES = [
+  {
+    route: "/luyen-dich",
+    title: "DailyTranslate — Luyện Dịch Việt → Anh theo Chu Trình D2R",
+    description:
+      "Luyện dịch chủ động Việt → Anh mỗi ngày với đoạn văn ~150 từ, AI chẩn đoán lỗi theo chu trình Draft – Diagnose – Revise – Reflect.",
+    heading: "Luyện Dịch Việt → Anh theo Chu Trình D2R",
+    body: "Tự dịch đoạn văn ngắn ~150 từ (Draft), nhận phân tích lỗi Accuracy & Fluency từ AI (Diagnose), chỉnh sửa bản dịch (Revise) và rút kinh nghiệm (Reflect).",
+  },
+  {
+    route: "/dich-nhanh",
+    title: "Dịch Nhanh Việt ↔ Anh & Giải Thích Từ Vựng | DailyTranslate",
+    description:
+      "Dịch nhanh đoạn văn Việt ↔ Anh tự nhiên, phân tích cấu trúc câu và giải thích từ vựng theo ngữ cảnh bằng AI.",
+    heading: "Dịch Nhanh Việt ↔ Anh & Giải Thích Từ Vựng",
+    body: "Chuyển ngữ tức thì hai chiều Việt ↔ Anh kèm phân tích sắc thái, collocation và cấu trúc ngữ pháp theo ngữ cảnh.",
+  },
+  {
+    route: "/kho-bai-hoc",
+    title: "Kho Bài Học Luyện Dịch Tiếng Anh | DailyTranslate",
+    description:
+      "Khám phá và quản lý kho bài học luyện dịch tiếng Anh ~150 từ được trích xuất từ bài viết và nguồn RSS.",
+    heading: "Kho Bài Học Luyện Dịch Tiếng Anh",
+    body: "Tổng hợp các bài luyện dịch ngắn ~150 từ theo nhiều chủ đề đời sống, xã hội và công nghệ, hỗ trợ nhập bài tự động qua RSS.",
+  },
+  {
+    route: "/the-nho",
+    title: "Ôn Tập & Thẻ Nhớ Từ Vựng (Anki FSRS) | DailyTranslate",
+    description:
+      "Lưu trữ, phân nhóm theo chủ đề và ôn tập flashcard từ vựng rút ra từ bài luyện dịch, hỗ trợ đồng bộ Anki và Supabase.",
+    heading: "Ôn Tập & Thẻ Nhớ Từ Vựng (Anki FSRS)",
+    body: "Lưu cụm từ đắt giá ngay sau mỗi bài dịch, gom nhóm theo chủ đề và đồng bộ sang Anki (FSRS) hoặc Supabase.",
+  },
+  {
+    route: "/thong-ke",
+    title: "Thống Kê Tiến Độ Học Dịch | DailyTranslate",
+    description:
+      "Theo dõi chuỗi ngày học (streak), điểm số luyện dịch và nhóm lỗi ngữ pháp/từ vựng thường gặp.",
+    heading: "Thống Kê Tiến Độ Học Dịch",
+    body: "Xem lịch chuỗi ngày học, xu hướng điểm Accuracy/Fluency và các lỗi cần ưu tiên cải thiện.",
+  },
+];
+
+function escapeAttr(value) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function replaceMeta(html, pattern, replacement) {
+  return pattern.test(html) ? html.replace(pattern, replacement) : html;
+}
+
+const templatePath = path.join(DIST_DIR, "index.html");
+if (!fs.existsSync(templatePath)) {
+  console.error(`[prerender] Missing ${templatePath}. Run vite build first.`);
+  process.exit(1);
+}
+
+const template = fs.readFileSync(templatePath, "utf8");
+
+for (const item of ROUTES) {
+  const canonical = `${SITE_URL}${item.route}`;
+  const t = escapeAttr(item.title);
+  const d = escapeAttr(item.description);
+
+  let html = template;
+  html = replaceMeta(html, /<title>[\s\S]*?<\/title>/i, `<title>${t}</title>`);
+  html = replaceMeta(
+    html,
+    /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="description" content="${d}" />`
+  );
+  html = replaceMeta(
+    html,
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="canonical" href="${escapeAttr(canonical)}" />`
+  );
+  html = replaceMeta(
+    html,
+    /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:title" content="${t}" />`
+  );
+  html = replaceMeta(
+    html,
+    /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:description" content="${d}" />`
+  );
+  html = replaceMeta(
+    html,
+    /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:url" content="${escapeAttr(canonical)}" />`
+  );
+  html = replaceMeta(
+    html,
+    /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:title" content="${t}" />`
+  );
+  html = replaceMeta(
+    html,
+    /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:description" content="${d}" />`
+  );
+  html = replaceMeta(
+    html,
+    /<noscript>[\s\S]*?<\/noscript>/i,
+    `<noscript><main style="max-width:720px;margin:2rem auto;padding:1rem;font-family:sans-serif;line-height:1.6;"><h1>${escapeAttr(
+      item.heading
+    )}</h1><p>${escapeAttr(
+      item.body
+    )}</p><p>Vui lòng bật JavaScript để sử dụng đầy đủ tính năng của DailyTranslate.</p></main></noscript>`
+  );
+
+  const outDir = path.join(DIST_DIR, item.route.replace(/^\/+/, ""));
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, "index.html"), html, "utf8");
+  console.log(`[prerender] Generated ${item.route}/index.html`);
+}

@@ -69,6 +69,27 @@ export interface Lesson {
   attempts: Attempt[];
 }
 
+export interface PublicLessonSummary {
+  id: number;
+  slug: string;
+  title: string;
+  source_name: string;
+  topic_domain: string;
+  topic_register: string;
+  word_count: number;
+  excerpt: string;
+  cover_url?: string | null;
+  created_at: string;
+}
+
+export interface PublicLessonDetail extends PublicLessonSummary {
+  source_url: string;
+  author: string;
+  raw_text: string;
+  vocab_hints: VocabHint[];
+  grammar_hints: GrammarHint[];
+}
+
 export interface RssPreset {
   id: number;
   name: string;

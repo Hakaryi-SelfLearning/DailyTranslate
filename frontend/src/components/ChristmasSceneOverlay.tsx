@@ -9,7 +9,7 @@ interface ChristmasSceneOverlayProps {
 const STITCH_BG_URL =
   "https://lh3.googleusercontent.com/aida/ALJJyrDbm3B01RTLKF5bmDRNFrIwC77zQ2Oy1QC_gpqzXUTcYAea0aEub-eJ_wlTuAh18xGm-_zV9DGBkZahSn1Vz3kve3-o__G42xzQkn6Yulo5PgxtqlfrvxlLHjDPZl9rLl6bOgNM9_kbO-jLzPEnrsKGKdDCEQjpAiH6b_tgamUNyTgjnsdIkKPQPUwEPkI-TR_l3Sj6VmNKYajxVkseRCgzgxcuqJ0f8W7a36BuE2i2c1aq2z-PEwhrUUSSYVI";
 
-const FALLBACK_BG_URL = "/stitch-xmas-bg.jpg";
+const FALLBACK_BG_URL = "/stitch-xmas-bg.webp";
 
 export function ChristmasSceneOverlay({ theme = "dark" }: ChristmasSceneOverlayProps) {
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() =>
