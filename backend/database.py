@@ -492,3 +492,173 @@ def seed_sample_data(db_path: str | None = None, user_id: str = "") -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+DEFAULT_ADMIN_SEED_PATH = os.path.join(
+    os.path.dirname(__file__), "seed_data", "admin_seed.json"
+)
+
+
+def seed_admin_from_file(
+    db_path: str | None = None,
+    user_id: str = "local-admin",
+    seed_path: str | None = None,
+) -> bool:
+    """Import bundled admin snapshot once when the admin account has no articles yet."""
+    target_seed = (
+        seed_path
+        or os.environ.get("ADMIN_SEED_PATH", "").strip()
+        or DEFAULT_ADMIN_SEED_PATH
+    )
+    if not target_seed or not os.path.isfile(target_seed):
+        return False
+
+    conn = get_connection(db_path)
+    try:
+        existing = conn.execute(
+            "SELECT COUNT(*) FROM articles WHERE user_id = ?", (user_id,)
+        ).fetchone()[0]
+        if existing > 0:
+            return False
+
+        with open(target_seed, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+
+        article_id_map: dict[int, int] = {}
+        for art in payload.get("articles", []):
+            cur = conn.execute(
+                """
+                INSERT INTO articles (
+                    user_id, title, source_name, source_url, author,
+                    raw_text, word_count, cover_key, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user_id,
+                    art["title"],
+                    art.get("source_name", "Tự nhập"),
+                    art.get("source_url", ""),
+                    art.get("author", "Sưu tầm cá nhân"),
+                    art["raw_text"],
+                    art.get("word_count", 0),
+                    art.get("cover_key", ""),
+                    art.get("created_at") or datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+            article_id_map[int(art["id"])] = int(cur.lastrowid)
+
+        lesson_id_map: dict[int, int] = {}
+        for les in payload.get("lessons", []):
+            new_art_id = article_id_map.get(int(les["article_id"]))
+            if not new_art_id:
+                continue
+            cur = conn.execute(
+                """
+                INSERT INTO lessons (
+                    article_id, topic_domain, topic_register,
+                    vocab_hints_json, grammar_hints_json, status, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    new_art_id,
+                    les.get("topic_domain", ""),
+                    les.get("topic_register", "reflective"),
+                    les.get("vocab_hints_json", "[]"),
+                    les.get("grammar_hints_json", "[]"),
+                    les.get("status", "new"),
+                    les.get("created_at") or datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+            lesson_id_map[int(les["id"])] = int(cur.lastrowid)
+
+        for att in payload.get("attempts", []):
+            new_lesson_id = lesson_id_map.get(int(att["lesson_id"]))
+            if not new_lesson_id:
+                continue
+            conn.execute(
+                """
+                INSERT INTO attempts (
+                    lesson_id, round, user_translation, mqm_errors_json,
+                    score_summary_json, native_polish, reference_translation,
+                    target_sentence, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    new_lesson_id,
+                    att["round"],
+                    att["user_translation"],
+                    att.get("mqm_errors_json", "[]"),
+                    att.get("score_summary_json", "{}"),
+                    att.get("native_polish", ""),
+                    att.get("reference_translation", ""),
+                    att.get("target_sentence", ""),
+                    att.get("created_at") or datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+
+        for card in payload.get("flashcards", []):
+            new_lesson_id = lesson_id_map.get(int(card["lesson_id"]))
+            if not new_lesson_id:
+                continue
+            conn.execute(
+                """
+                INSERT INTO flashcards (
+                    user_id, lesson_id, front_vi, back_en, pos,
+                    note, anki_synced, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user_id,
+                    new_lesson_id,
+                    card["front_vi"],
+                    card["back_en"],
+                    card.get("pos", ""),
+                    card.get("note", ""),
+                    int(card.get("anki_synced", 0)),
+                    card.get("created_at") or datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+
+        for src in payload.get("rss_sources", []):
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO rss_sources (
+                    user_id, name, url, description, category, auto_fetch, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user_id,
+                    src["name"],
+                    src["url"],
+                    src.get("description", ""),
+                    src.get("category", "Đời sống"),
+                    int(src.get("auto_fetch", 1)),
+                    src.get("created_at") or datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+
+        for log in payload.get("user_study_logs", []):
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO user_study_logs (
+                    user_id, study_date, actions_count, updated_at
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    user_id,
+                    log["study_date"],
+                    int(log.get("actions_count", 1)),
+                    log.get("updated_at") or datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+
+        conn.commit()
+        return True
+    finally:
+        conn.close()

@@ -364,6 +364,57 @@ def test_local_user_login_and_session():
         conn.close()
 
 
+def test_bootstrap_admin_from_env_and_seed_snapshot(tmp_path, monkeypatch):
+    from database import get_connection, seed_admin_from_file
+    from services.auth_service import bootstrap_admin_from_env, login_local_user
+
+    db_file = str(tmp_path / "render_fresh.db")
+    init_db(db_file)
+    seed_sample_data(db_file)
+
+    monkeypatch.setenv("ADMIN_USERNAME", "envadmin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "env.secret.pass")
+    monkeypatch.setenv("ADMIN_EMAIL", "envadmin@example.com")
+    monkeypatch.setenv("ADMIN_FULL_NAME", "Env Admin")
+
+    conn = get_connection(db_file)
+    try:
+        assert bootstrap_admin_from_env(conn) is True
+        res = login_local_user(conn, "envadmin", "env.secret.pass")
+        assert res is not None
+        assert res["user"]["id"] == "local-admin"
+        assert res["user"]["email"] == "envadmin@example.com"
+    finally:
+        conn.close()
+
+    # First seed imports the bundled snapshot; second call is a no-op (idempotent)
+    assert seed_admin_from_file(db_path=db_file, user_id="local-admin") is True
+    assert seed_admin_from_file(db_path=db_file, user_id="local-admin") is False
+
+    conn = get_connection(db_file)
+    try:
+        admin_articles = conn.execute(
+            "SELECT COUNT(*) FROM articles WHERE user_id = 'local-admin'"
+        ).fetchone()[0]
+        guest_articles = conn.execute(
+            "SELECT COUNT(*) FROM articles WHERE user_id = ''"
+        ).fetchone()[0]
+        admin_attempts = conn.execute(
+            """
+            SELECT COUNT(*) FROM attempts a
+            JOIN lessons l ON l.id = a.lesson_id
+            JOIN articles ar ON ar.id = l.article_id
+            WHERE ar.user_id = 'local-admin'
+            """
+        ).fetchone()[0]
+        assert admin_articles == 24
+        assert admin_attempts == 47
+        assert guest_articles == 2
+    finally:
+        conn.close()
+
+
+
 
 
 

@@ -353,3 +353,39 @@ def verify_local_token(conn: Any, token: str) -> dict[str, str] | None:
         "email": row["email"] or row["username"],
         "full_name": row["full_name"] or row["username"],
     }
+
+
+def bootstrap_admin_from_env(conn: Any, user_id: str = "local-admin") -> bool:
+    """Ensure local admin user exists when ADMIN_PASSWORD is provided via environment."""
+    password = os.environ.get("ADMIN_PASSWORD", "")
+    if not password:
+        return False
+
+    username = (os.environ.get("ADMIN_USERNAME") or "admin").strip() or "admin"
+    email = (os.environ.get("ADMIN_EMAIL") or "admin@dailytranslate.local").strip()
+    full_name = (os.environ.get("ADMIN_FULL_NAME") or "Admin").strip() or "Admin"
+
+    existing = conn.execute(
+        "SELECT username, email, full_name, password_hash FROM local_users WHERE id = ? LIMIT 1",
+        (user_id,),
+    ).fetchone()
+    if (
+        existing
+        and existing["username"] == username
+        and existing["email"] == email
+        and existing["full_name"] == full_name
+        and verify_password(password, existing["password_hash"])
+    ):
+        return True
+
+    upsert_local_user(
+        conn,
+        user_id=user_id,
+        username=username,
+        password=password,
+        full_name=full_name,
+        email=email,
+        role="admin",
+    )
+    conn.commit()
+    return True
