@@ -181,3 +181,72 @@ async def push_decks_to_supabase(
         "decks_synced": len(deck_rows),
         "cards_synced": len(card_rows),
     }
+
+
+async def upsert_study_log_to_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+    study_date: str,
+    actions_count: int,
+    updated_at: str,
+) -> bool:
+    """Persist a single user study check-in row to Supabase dt_study_logs. Non-fatal on error."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    if not url or not key or not study_date:
+        return False
+
+    scope = user_id or "guest"
+    headers = {
+        **_build_headers(key),
+        "Prefer": "resolution=merge-duplicates,return=minimal",
+    }
+    payload = [
+        {
+            "user_id": scope,
+            "study_date": study_date,
+            "actions_count": actions_count,
+            "updated_at": updated_at,
+        }
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.post(
+                f"{url}/rest/v1/dt_study_logs?on_conflict=user_id,study_date",
+                headers=headers,
+                json=payload,
+            )
+        return resp.status_code < 400
+    except Exception:
+        return False
+
+
+async def fetch_study_logs_from_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+) -> list[dict[str, Any]]:
+    """Fetch persisted study check-in rows for a user from Supabase dt_study_logs. Non-fatal on error."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    if not url or not key:
+        return []
+
+    scope = user_id or "guest"
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                f"{url}/rest/v1/dt_study_logs",
+                params={
+                    "select": "study_date,actions_count,updated_at",
+                    "user_id": f"eq.{scope}",
+                },
+                headers=_build_headers(key),
+            )
+        if resp.status_code == 200:
+            data = resp.json()
+            return data if isinstance(data, list) else []
+        return []
+    except Exception:
+        return []

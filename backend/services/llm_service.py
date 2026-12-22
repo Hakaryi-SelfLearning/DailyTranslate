@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import time
 from typing import Any
 import httpx
 
@@ -139,10 +140,17 @@ async def _call_llm_json(
     api_key: str,
     system_prompt: str,
     user_prompt: str,
+    *,
+    fast_mode: bool = False,
+    request_timeout: float = 90.0,
+    total_budget_seconds: float | None = None,
+    fallback_override: list[str] | None = None,
 ) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
+    timeout_cfg = httpx.Timeout(request_timeout, connect=min(5.0, request_timeout))
+    deadline = (time.monotonic() + total_budget_seconds) if total_budget_seconds else None
+    async with httpx.AsyncClient(timeout=timeout_cfg) as client:
         if provider == "gemini":
-            fallback_models = [
+            fallback_models = fallback_override or [
                 "gemini-3.8-flash",
                 "gemini-3.6-flash",
                 "gemini-3.5-flash",
@@ -152,9 +160,13 @@ async def _call_llm_json(
             ]
             candidates = list(dict.fromkeys([m for m in [model.strip(), *fallback_models] if m]))
             last_error = "Không thể kết nối tới Gemini API."
+            max_attempts = 1 if fast_mode else 2
 
             for cand in candidates:
-                for attempt in range(2):
+                if deadline is not None and time.monotonic() >= deadline:
+                    last_error = "Hết thời gian chờ phản hồi nhanh (<10s). Vui lòng thử lại."
+                    break
+                for attempt in range(max_attempts):
                     try:
                         return await _call_gemini_once(client, cand, api_key, system_prompt, user_prompt)
                     except httpx.HTTPStatusError as exc:
@@ -162,7 +174,7 @@ async def _call_llm_json(
                         last_error = str(exc)
                         if code == 402:
                             raise LlmApiError(last_error) from exc
-                        if code in (429, 503) and attempt == 0:
+                        if not fast_mode and code in (429, 503) and attempt == 0:
                             await asyncio.sleep(1.5)
                             continue
                         if code in (404, 429, 503):
@@ -604,7 +616,20 @@ async def translate_text(
         return _offline_translate_text(clean_text, source_lang, target_lang, tone)
 
     provider = config.get("provider", "gemini")
-    model = config.get("step1_model", "gemini-3.5-flash-lite")
+    configured_model = (config.get("step1_model") or "").strip()
+    if provider == "gemini":
+        # Prioritize ultra-fast lite models so translation finishes well under 10s
+        model = "gemini-flash-lite-latest"
+        fast_fallbacks = [
+            "gemini-flash-lite-latest",
+            "gemini-3.1-flash-lite",
+            configured_model,
+            "gemini-3.5-flash-lite",
+        ]
+    else:
+        model = configured_model or "gemini-flash-lite-latest"
+        fast_fallbacks = None
+
     user_prompt = json.dumps(
         {
             "source_lang": source_lang,
@@ -614,7 +639,17 @@ async def translate_text(
         },
         ensure_ascii=False,
     )
-    data = await _call_llm_json(provider, model, api_key, TRANSLATE_SYSTEM_PROMPT, user_prompt)
+    data = await _call_llm_json(
+        provider,
+        model,
+        api_key,
+        TRANSLATE_SYSTEM_PROMPT,
+        user_prompt,
+        fast_mode=True,
+        request_timeout=6.0,
+        total_budget_seconds=9.0,
+        fallback_override=fast_fallbacks,
+    )
     vocab_raw = data.get("key_vocab")
     key_vocab = vocab_raw if isinstance(vocab_raw, list) else []
     return {

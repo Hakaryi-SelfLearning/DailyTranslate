@@ -15,6 +15,11 @@ COVERS_DIR = os.environ.get(
     "COVERS_DIR",
     os.path.join(os.path.dirname(DB_PATH), "covers"),
 )
+SEED_COVERS_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(__file__)),
+    "seed_data",
+    "covers",
+)
 
 _PART_SUFFIX_RE = re.compile(
     r"^(.*?)\s*\((?:Phần|Part)\s+(\d+)\)\s*$",
@@ -56,15 +61,25 @@ def ensure_covers_dir() -> str:
     return COVERS_DIR
 
 
+def resolve_cover_path(filename: str) -> str | None:
+    """Resolve cover file path from writable COVERS_DIR first, then bundled seed_data/covers."""
+    for base_dir in (COVERS_DIR, SEED_COVERS_DIR):
+        candidate = os.path.join(base_dir, filename)
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
 def find_cover_filename(cover_key: str) -> str | None:
-    """Return existing cover filename for cover_key if present on disk."""
+    """Return existing cover filename for cover_key if present on disk or in seed_data/covers."""
     if not cover_key:
         return None
     ensure_covers_dir()
-    for ext in ("png", "jpg", "webp"):
-        fname = f"{cover_key}.{ext}"
-        if os.path.isfile(os.path.join(COVERS_DIR, fname)):
-            return fname
+    for base_dir in (COVERS_DIR, SEED_COVERS_DIR):
+        for ext in ("png", "jpg", "webp"):
+            fname = f"{cover_key}.{ext}"
+            if os.path.isfile(os.path.join(base_dir, fname)):
+                return fname
     return None
 
 

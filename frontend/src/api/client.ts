@@ -16,6 +16,21 @@ const rawApiBase = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+
 const API_BASE = rawApiBase || "/api";
 const AUTH_TOKEN_KEY = "dt_auth_token";
 
+/**
+ * Resolve a backend asset path like "/api/covers/abc.jpg" against API_BASE
+ * so cross-origin deployments (e.g. Cloudflare Workers + Render) load images from Render.
+ */
+export function resolveApiUrl(path: string | null | undefined): string | null {
+  if (!path) return null;
+  if (/^(?:https?:)?\/\//i.test(path) || path.startsWith("data:")) {
+    return path;
+  }
+  if (path.startsWith("/api/") && API_BASE !== "/api") {
+    return `${API_BASE}${path.slice(4)}`;
+  }
+  return path;
+}
+
 export function getAuthToken(): string | null {
   try {
     return localStorage.getItem(AUTH_TOKEN_KEY);
