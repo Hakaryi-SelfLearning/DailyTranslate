@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { api } from "../api/client";
+import { api, resolveApiUrl } from "../api/client";
 import { FocusTimer } from "../components/FocusTimer";
 import { SolutionVocabText } from "../components/SolutionVocabText";
 import type { Flashcard, Lesson, MqmError, ScoreSummary, StreakInfo } from "../types";
@@ -507,7 +507,7 @@ export function WorkspacePage({
             {lesson.cover_url && (
               <div className="relative w-full h-[190px] sm:h-[210px] rounded-xl overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low shadow-sm">
                 <img
-                  src={lesson.cover_url}
+                  src={resolveApiUrl(lesson.cover_url) ?? undefined}
                   alt={`Minh họa bài đọc ${lesson.title}`}
                   className="w-full h-full object-cover"
                 />

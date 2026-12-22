@@ -31,6 +31,7 @@ from services.cover_service import (
     ensure_cover_image,
     extract_base_title_and_part,
     find_cover_filename,
+    resolve_cover_path,
 )
 from services.llm_service import (
     LlmApiError,
@@ -42,7 +43,12 @@ from services.llm_service import (
     translate_text,
 )
 from services.rss_service import fetch_rss_articles
-from services.supabase_service import push_decks_to_supabase, test_supabase_connection
+from services.supabase_service import (
+    fetch_study_logs_from_supabase,
+    push_decks_to_supabase,
+    test_supabase_connection,
+    upsert_study_log_to_supabase,
+)
 from services.vietnamese_chunker import chunk_paragraphs, clean_html_to_paragraphs
 
 app = FastAPI(title="DailyTranslate Local API", version="1.1.0")
@@ -254,7 +260,8 @@ def _serialize_lesson(conn: Any, row: Any) -> dict[str, Any]:
     cover_url = None
     if cover_fname:
         try:
-            mtime = int(os.path.getmtime(os.path.join(COVERS_DIR, cover_fname)))
+            cover_path = resolve_cover_path(cover_fname) or os.path.join(COVERS_DIR, cover_fname)
+            mtime = int(os.path.getmtime(cover_path))
             cover_url = f"/api/covers/{cover_fname}?v={mtime}"
         except OSError:
             cover_url = f"/api/covers/{cover_fname}"
@@ -796,8 +803,8 @@ def get_cover_image(filename: str) -> FileResponse:
         r"^[a-f0-9]{16}\.(png|jpg|webp)$", filename
     ):
         raise HTTPException(status_code=400, detail="Tên file ảnh không hợp lệ")
-    file_path = os.path.join(COVERS_DIR, filename)
-    if not os.path.isfile(file_path):
+    file_path = resolve_cover_path(filename)
+    if not file_path:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh bìa")
     return FileResponse(
         file_path,
@@ -1642,22 +1649,53 @@ async def anki_sync(
         conn.close()
 
 
+_STREAK_SYNCED_USERS: set[str] = set()
+
+
 class StreakCheckinRequest(BaseModel):
     study_date: str | None = None
 
 
 @app.get("/api/streak")
-def get_streak(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
+async def get_streak(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
     uid = _user_id(user)
     conn = get_connection()
     try:
+        if uid not in _STREAK_SYNCED_USERS:
+            cfg = _get_settings_dict(conn, uid)
+            supa_url = cfg.get("supabase_url", "")
+            supa_key = cfg.get("supabase_key", "")
+            remote_logs = await fetch_study_logs_from_supabase(supa_url, supa_key, uid)
+            if remote_logs:
+                for row in remote_logs:
+                    study_date = str(row.get("study_date") or "").strip()
+                    if not study_date:
+                        continue
+                    try:
+                        date.fromisoformat(study_date)
+                    except ValueError:
+                        continue
+                    actions_count = max(1, int(row.get("actions_count") or 1))
+                    updated_at = str(row.get("updated_at") or datetime.now(timezone.utc).isoformat())
+                    conn.execute(
+                        """
+                        INSERT INTO user_study_logs (user_id, study_date, actions_count, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(user_id, study_date) DO UPDATE SET
+                            actions_count = MAX(actions_count, excluded.actions_count),
+                            updated_at = excluded.updated_at
+                        """,
+                        (uid, study_date, actions_count, updated_at),
+                    )
+                conn.commit()
+            _STREAK_SYNCED_USERS.add(uid)
         return _compute_streak(conn, uid)
     finally:
         conn.close()
 
 
 @app.post("/api/streak/checkin")
-def checkin_streak(
+async def checkin_streak(
     payload: StreakCheckinRequest | None = None,
     user: dict[str, str] | None = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -1667,8 +1705,24 @@ def checkin_streak(
         target = payload.study_date if payload and payload.study_date else None
         if target:
             date.fromisoformat(target)  # Validate YYYY-MM-DD
-        _record_study_day(conn, target, uid)
+        actual_date = target or _today_vn().isoformat()
+        _record_study_day(conn, actual_date, uid)
         conn.commit()
+
+        saved_row = conn.execute(
+            "SELECT actions_count, updated_at FROM user_study_logs WHERE user_id = ? AND study_date = ?",
+            (uid, actual_date),
+        ).fetchone()
+        if saved_row:
+            cfg = _get_settings_dict(conn, uid)
+            await upsert_study_log_to_supabase(
+                cfg.get("supabase_url", ""),
+                cfg.get("supabase_key", ""),
+                uid,
+                actual_date,
+                int(saved_row["actions_count"]),
+                str(saved_row["updated_at"]),
+            )
         return _compute_streak(conn, uid)
     except ValueError:
         raise HTTPException(status_code=400, detail="Định dạng ngày không hợp lệ (cần YYYY-MM-DD).")

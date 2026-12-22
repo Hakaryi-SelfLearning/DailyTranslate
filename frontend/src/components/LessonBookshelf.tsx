@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, FileText, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { resolveApiUrl } from "../api/client";
 import type { Lesson } from "../types";
 
 export interface BookTheme {
@@ -172,7 +173,7 @@ export function LessonBookshelf({
                         {lesson.cover_url && (
                           <>
                             <img
-                              src={lesson.cover_url}
+                              src={resolveApiUrl(lesson.cover_url) ?? undefined}
                               alt=""
                               className="book-3d-cover-img"
                               loading="lazy"
