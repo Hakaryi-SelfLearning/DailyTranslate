@@ -15,12 +15,15 @@ from database import get_connection, init_db, seed_admin_from_file, seed_sample_
 from services.anki_service import check_anki_connection, sync_cards_to_anki
 from services.auth_service import (
     AuthApiError,
+    LOCAL_REFRESH_PREFIX,
     LOCAL_TOKEN_PREFIX,
     bootstrap_admin_from_env,
     get_supabase_auth_config,
     login_local_user,
+    refresh_local_session,
     supabase_login,
     supabase_recover,
+    supabase_refresh,
     supabase_signup,
     verify_local_token,
     verify_supabase_token,
@@ -495,6 +498,10 @@ class AuthRecoverRequest(BaseModel):
     email: str
 
 
+class AuthRefreshRequest(BaseModel):
+    refresh_token: str
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -570,6 +577,29 @@ async def auth_recover(payload: AuthRecoverRequest) -> dict[str, Any]:
     except AuthApiError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return {"sent": True}
+
+
+@app.post("/api/auth/refresh")
+async def auth_refresh(payload: AuthRefreshRequest) -> dict[str, Any]:
+    token = (payload.refresh_token or "").strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="Thiếu refresh token.")
+
+    conn = get_connection()
+    try:
+        if token.startswith(LOCAL_REFRESH_PREFIX):
+            try:
+                return refresh_local_session(conn, token)
+            except AuthApiError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        supa_url, supa_key = get_supabase_auth_config(conn)
+    finally:
+        conn.close()
+
+    try:
+        return await supabase_refresh(supa_url, supa_key, token)
+    except AuthApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
 @app.get("/api/auth/me")
