@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
-import { api, setAuthToken } from "../api/client";
+import { api, setAuthToken, setRefreshToken } from "../api/client";
 import type { AuthUser } from "../types";
 import "./AuthPage.css";
 
@@ -252,6 +252,7 @@ export function AuthPage({ initialMode = "login", onAuthSuccess, onBack }: AuthP
           return;
         }
         setAuthToken(res.access_token);
+        setRefreshToken(res.refresh_token || null);
         onAuthSuccess(res.user);
         return;
       }
@@ -262,6 +263,7 @@ export function AuthPage({ initialMode = "login", onAuthSuccess, onBack }: AuthP
         return;
       }
       setAuthToken(res.access_token);
+      setRefreshToken(res.refresh_token || null);
       onAuthSuccess(res.user);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Đã có lỗi xảy ra.");

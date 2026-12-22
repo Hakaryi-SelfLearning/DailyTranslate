@@ -1,5 +1,7 @@
+import base64
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import time
@@ -233,7 +235,127 @@ async def verify_supabase_token(
     return user_info
 
 
+async def supabase_refresh(
+    supabase_url: str,
+    supabase_key: str,
+    refresh_token: str,
+) -> dict[str, Any]:
+    if not supabase_url or not supabase_key:
+        raise AuthApiError("Hệ thống chưa cấu hình Supabase Auth.", 500)
+    clean_refresh = refresh_token.strip()
+    if not clean_refresh:
+        raise AuthApiError("Thiếu refresh token.", 401)
+
+    endpoint = f"{supabase_url}/auth/v1/token?grant_type=refresh_token"
+    payload = {"refresh_token": clean_refresh}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(endpoint, headers=_auth_headers(supabase_key), json=payload)
+    except Exception as exc:
+        raise AuthApiError(f"Không thể kết nối máy chủ xác thực: {exc}", 502) from exc
+
+    if resp.status_code != 200:
+        raise AuthApiError(_map_supabase_error(resp), 401 if resp.status_code in (400, 401) else 502)
+
+    data = resp.json()
+    user = _extract_user_info(data.get("user"))
+    access_token = data.get("access_token") or ""
+    if not user or not access_token:
+        raise AuthApiError("Không nhận được thông tin phiên đăng nhập từ Supabase.", 502)
+
+    return {
+        "user": user,
+        "access_token": access_token,
+        "refresh_token": data.get("refresh_token") or clean_refresh,
+        "needs_confirmation": False,
+    }
+
+
 LOCAL_TOKEN_PREFIX = "dtloc_"
+LOCAL_REFRESH_PREFIX = "dtref_"
+
+
+def _local_refresh_secret(password_hash: str) -> bytes:
+    base = (
+        os.environ.get("AUTH_SECRET")
+        or os.environ.get("ADMIN_PASSWORD")
+        or "dailytranslate-local-secret"
+    )
+    return f"{base}:{password_hash}".encode("utf-8")
+
+
+def create_local_refresh_token(user_id: str, password_hash: str, ttl_days: int = 90) -> str:
+    payload = {"uid": user_id, "exp": int(time.time()) + ttl_days * 86400}
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    payload_b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(
+        _local_refresh_secret(password_hash),
+        payload_b64.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{LOCAL_REFRESH_PREFIX}{payload_b64}.{sig}"
+
+
+def refresh_local_session(conn: Any, refresh_token: str) -> dict[str, Any]:
+    clean = (refresh_token or "").strip()
+    if not clean.startswith(LOCAL_REFRESH_PREFIX):
+        raise AuthApiError("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.", 401)
+
+    body = clean[len(LOCAL_REFRESH_PREFIX) :]
+    if "." not in body:
+        raise AuthApiError("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.", 401)
+    payload_b64, sig = body.rsplit(".", 1)
+    if not payload_b64 or not sig:
+        raise AuthApiError("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.", 401)
+
+    try:
+        padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        user_id = str(payload.get("uid") or "").strip()
+        exp = int(payload.get("exp") or 0)
+    except Exception as exc:
+        raise AuthApiError("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.", 401) from exc
+
+    if not user_id or exp <= int(time.time()):
+        raise AuthApiError("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.", 401)
+
+    row = conn.execute(
+        "SELECT id, username, email, full_name, password_hash FROM local_users WHERE id = ? LIMIT 1",
+        (user_id,),
+    ).fetchone()
+    if not row:
+        raise AuthApiError("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.", 401)
+
+    expected_sig = hmac.new(
+        _local_refresh_secret(row["password_hash"]),
+        payload_b64.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(sig, expected_sig):
+        raise AuthApiError("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.", 401)
+
+    raw_token = f"{LOCAL_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now_dt = datetime.now(timezone.utc)
+    expires_at = (now_dt + timedelta(days=30)).isoformat()
+    conn.execute(
+        """
+        INSERT INTO local_sessions (token_hash, user_id, expires_at, created_at)
+        VALUES (?, ?, ?, ?)
+        """,
+        (token_hash, row["id"], expires_at, now_dt.isoformat()),
+    )
+    conn.commit()
+    return {
+        "user": {
+            "id": row["id"],
+            "email": row["email"] or row["username"],
+            "full_name": row["full_name"] or row["username"],
+        },
+        "access_token": raw_token,
+        "refresh_token": create_local_refresh_token(row["id"], row["password_hash"]),
+        "needs_confirmation": False,
+    }
 
 
 def hash_password(password: str) -> str:
@@ -318,7 +440,7 @@ def login_local_user(conn: Any, identifier: str, password: str) -> dict[str, Any
             "full_name": row["full_name"] or row["username"],
         },
         "access_token": raw_token,
-        "refresh_token": "",
+        "refresh_token": create_local_refresh_token(row["id"], row["password_hash"]),
         "needs_confirmation": False,
     }
 

@@ -414,6 +414,78 @@ def test_bootstrap_admin_from_env_and_seed_snapshot(tmp_path, monkeypatch):
         conn.close()
 
 
+def test_local_refresh_token_survives_session_wipe(monkeypatch):
+    from database import get_connection
+    from main import app
+    from services.auth_service import upsert_local_user
+
+    monkeypatch.setenv("ADMIN_PASSWORD", "refresh.test.pass")
+    client = TestClient(app)
+    conn = get_connection()
+    try:
+        upsert_local_user(
+            conn,
+            user_id="test-refresh-user",
+            username="refreshtest",
+            password="refresh.test.pass",
+            full_name="Refresh Test",
+            email="refreshtest@example.com",
+            role="admin",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    try:
+        login_resp = client.post(
+            "/api/auth/login",
+            json={"email": "refreshtest", "password": "refresh.test.pass"},
+        )
+        assert login_resp.status_code == 200
+        login_data = login_resp.json()
+        refresh_token = login_data.get("refresh_token") or ""
+        assert refresh_token.startswith("dtref_")
+
+        # Simulate Render restart wiping ephemeral local_sessions
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM local_sessions WHERE user_id = 'test-refresh-user'")
+            conn.commit()
+        finally:
+            conn.close()
+
+        # Old access token should now fail
+        old_me = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {login_data['access_token']}"},
+        )
+        assert old_me.status_code == 401
+
+        # Refresh token should issue a fresh valid access token
+        refresh_resp = client.post(
+            "/api/auth/refresh",
+            json={"refresh_token": refresh_token},
+        )
+        assert refresh_resp.status_code == 200
+        refreshed = refresh_resp.json()
+        assert refreshed["access_token"].startswith("dtloc_")
+        assert refreshed["refresh_token"].startswith("dtref_")
+
+        new_me = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {refreshed['access_token']}"},
+        )
+        assert new_me.status_code == 200
+        assert new_me.json()["user"]["id"] == "test-refresh-user"
+    finally:
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM local_users WHERE id = 'test-refresh-user'")
+            conn.commit()
+        finally:
+            conn.close()
+
+
 
 
 

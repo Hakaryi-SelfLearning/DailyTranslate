@@ -115,14 +115,26 @@ async def _call_gemini_once(
     api_key: str,
     system_prompt: str,
     user_prompt: str,
+    *,
+    timeout: float | None = None,
+    thinking_level: str | None = None,
 ) -> dict[str, Any]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    generation_config: dict[str, Any] = {
+        "responseMimeType": "application/json",
+        "temperature": 0.3,
+    }
+    if thinking_level and "lite" not in model.lower():
+        generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
     payload = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3},
+        "generationConfig": generation_config,
     }
-    resp = await client.post(url, json=payload)
+    if timeout is not None:
+        resp = await client.post(url, json=payload, timeout=timeout)
+    else:
+        resp = await client.post(url, json=payload)
     if resp.status_code != 200:
         raise httpx.HTTPStatusError(
             _format_provider_error(resp.status_code, resp.text, model),
@@ -145,6 +157,8 @@ async def _call_llm_json(
     request_timeout: float = 90.0,
     total_budget_seconds: float | None = None,
     fallback_override: list[str] | None = None,
+    thinking_level: str | None = None,
+    return_meta: bool = False,
 ) -> dict[str, Any]:
     timeout_cfg = httpx.Timeout(request_timeout, connect=min(5.0, request_timeout))
     deadline = (time.monotonic() + total_budget_seconds) if total_budget_seconds else None
@@ -159,21 +173,48 @@ async def _call_llm_json(
                 "gemini-3.1-flash-lite",
             ]
             candidates = list(dict.fromkeys([m for m in [model.strip(), *fallback_models] if m]))
+            primary_model = candidates[0] if candidates else model.strip()
             last_error = "Không thể kết nối tới Gemini API."
             max_attempts = 1 if fast_mode else 2
 
             for cand in candidates:
-                if deadline is not None and time.monotonic() >= deadline:
-                    last_error = "Hết thời gian chờ phản hồi nhanh (<10s). Vui lòng thử lại."
-                    break
+                per_call_timeout: float | None = None
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0.5:
+                        budget_label = int(round(total_budget_seconds or request_timeout))
+                        last_error = f"Hết thời gian chờ phản hồi (<{budget_label}s). Vui lòng thử lại."
+                        break
+                    per_call_timeout = min(request_timeout, remaining)
                 for attempt in range(max_attempts):
                     try:
-                        return await _call_gemini_once(client, cand, api_key, system_prompt, user_prompt)
+                        result = await _call_gemini_once(
+                            client,
+                            cand,
+                            api_key,
+                            system_prompt,
+                            user_prompt,
+                            timeout=per_call_timeout,
+                            thinking_level=thinking_level,
+                        )
+                        if return_meta:
+                            result["_meta"] = {
+                                "model_used": cand,
+                                "used_fallback": cand != primary_model,
+                                "primary_model": primary_model,
+                            }
+                        return result
                     except httpx.HTTPStatusError as exc:
                         code = exc.response.status_code
                         last_error = str(exc)
                         if code == 402:
                             raise LlmApiError(last_error) from exc
+                        if (
+                            code == 400
+                            and thinking_level
+                            and "thinking" in (exc.response.text or "").lower()
+                        ):
+                            break  # Try next candidate if model rejects thinkingConfig
                         if not fast_mode and code in (429, 503) and attempt == 0:
                             await asyncio.sleep(1.5)
                             continue
@@ -431,9 +472,42 @@ async def diagnose_round_1(
     if not api_key:
         return _offline_diagnose_round_1(vi_text, user_draft, vocab_hints)
     provider = config.get("provider", "gemini")
-    model = config.get("step2_model", "gemini-3.6-flash")
+    configured_model = (config.get("step2_model") or "").strip()
+    if provider == "gemini":
+        primary_model = configured_model or "gemini-3.8-flash"
+        grading_fallbacks = [
+            primary_model,
+            "gemini-3.1-flash-lite",
+            "gemini-flash-lite-latest",
+        ]
+        req_timeout = 18.0
+        thinking_level: str | None = "low"
+    else:
+        primary_model = configured_model or "gemini-3.8-flash"
+        grading_fallbacks = None
+        req_timeout = 25.0
+        thinking_level = None
     prompt = f"Vietnamese source:\n{vi_text}\n\nLearner's Round 1 Draft:\n{user_draft}"
-    return await _call_llm_json(provider, model, api_key, ROUND1_SYSTEM_PROMPT, prompt)
+    data = await _call_llm_json(
+        provider,
+        primary_model,
+        api_key,
+        ROUND1_SYSTEM_PROMPT,
+        prompt,
+        fast_mode=True,
+        request_timeout=req_timeout,
+        total_budget_seconds=27.0,
+        fallback_override=grading_fallbacks,
+        thinking_level=thinking_level,
+        return_meta=(provider == "gemini"),
+    )
+    meta = data.pop("_meta", None)
+    if meta:
+        data["model_used"] = meta["model_used"]
+        data["used_fallback"] = bool(meta["used_fallback"])
+    else:
+        data["used_fallback"] = False
+    return data
 
 
 async def evaluate_round_2(
@@ -447,13 +521,45 @@ async def evaluate_round_2(
     if not api_key:
         return _offline_evaluate_round_2(vi_text, user_revision, vocab_hints)
     provider = config.get("provider", "gemini")
-    model = config.get("step2_model", "gemini-3.6-flash")
+    configured_model = (config.get("step2_model") or "").strip()
+    if provider == "gemini":
+        primary_model = configured_model or "gemini-3.8-flash"
+        grading_fallbacks = [
+            primary_model,
+            "gemini-3.1-flash-lite",
+            "gemini-flash-lite-latest",
+        ]
+        req_timeout = 18.0
+        thinking_level: str | None = "low"
+    else:
+        primary_model = configured_model or "gemini-3.8-flash"
+        grading_fallbacks = None
+        req_timeout = 25.0
+        thinking_level = None
     prompt = (
         f"Vietnamese source:\n{vi_text}\n\n"
         f"Previous Round 1 MQM Errors:\n{json.dumps(prev_errors, ensure_ascii=False)}\n\n"
         f"Learner's Round 2 Revision:\n{user_revision}"
     )
-    data = await _call_llm_json(provider, model, api_key, ROUND2_SYSTEM_PROMPT, prompt)
+    data = await _call_llm_json(
+        provider,
+        primary_model,
+        api_key,
+        ROUND2_SYSTEM_PROMPT,
+        prompt,
+        fast_mode=True,
+        request_timeout=req_timeout,
+        total_budget_seconds=27.0,
+        fallback_override=grading_fallbacks,
+        thinking_level=thinking_level,
+        return_meta=(provider == "gemini"),
+    )
+    meta = data.pop("_meta", None)
+    if meta:
+        data["model_used"] = meta["model_used"]
+        data["used_fallback"] = bool(meta["used_fallback"])
+    else:
+        data["used_fallback"] = False
     data.setdefault("native_polish", "")
     data.setdefault("reference_translation", "")
     return data

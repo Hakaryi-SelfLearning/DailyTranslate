@@ -1,5 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { api, getAuthToken, setAuthToken } from "./api/client";
+import {
+  api,
+  clearAuthTokens,
+  getAuthToken,
+  getRefreshToken,
+} from "./api/client";
 import { ChristmasMusicPlayer } from "./components/ChristmasMusicPlayer";
 import { Navbar, type NavTab } from "./components/Layout/Navbar";
 import { StreakCalendarDialog } from "./components/StreakCalendarDialog";
@@ -26,17 +31,51 @@ const ChristmasSceneOverlay = lazy(() =>
   }))
 );
 
-const SELECTED_LESSON_STORAGE_KEY = "dt_selected_lesson_id";
+const LEGACY_SELECTED_LESSON_STORAGE_KEY = "dt_selected_lesson_id";
 
-function getInitialSelectedLessonId(): number | null {
+function lessonStorageKey(userId?: string | null): string {
+  return userId
+    ? `dt_selected_lesson_id_${userId}`
+    : "dt_selected_lesson_id_guest";
+}
+
+function getSavedLessonId(userId?: string | null): number | null {
   try {
-    const raw = localStorage.getItem(SELECTED_LESSON_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(lessonStorageKey(userId)) ??
+      localStorage.getItem(LEGACY_SELECTED_LESSON_STORAGE_KEY);
     if (!raw) return null;
     const parsed = Number(raw);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
   } catch {
     return null;
   }
+}
+
+function saveLessonId(userId: string | null | undefined, id: number | null): void {
+  if (id === null) return;
+  try {
+    localStorage.setItem(lessonStorageKey(userId), String(id));
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
+function pickMostRecentLessonId(lessons: Lesson[]): number | null {
+  if (!lessons.length) return null;
+  let bestLesson: Lesson | null = null;
+  let bestTimestamp = "";
+  for (const lesson of lessons) {
+    const latestAttempt = lesson.attempts?.[lesson.attempts.length - 1];
+    const ts = latestAttempt?.created_at || "";
+    if (ts && ts > bestTimestamp) {
+      bestTimestamp = ts;
+      bestLesson = lesson;
+    }
+  }
+  if (bestLesson) return bestLesson.id;
+  const drafting = lessons.find((l) => l.status === "drafting");
+  return drafting?.id ?? lessons[0].id;
 }
 
 export function App() {
@@ -76,26 +115,24 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [selectedLessonId, setSelectedLessonId] = useState<number | null>(getInitialSelectedLessonId);
+  const [selectedLessonId, setSelectedLessonId] = useState<number | null>(() =>
+    getSavedLessonId(null)
+  );
   const [ankiConnected, setAnkiConnected] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
   const [streak, setStreak] = useState<StreakInfo | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showAuth, setShowAuth] = useState(false);
-  const [authChecked, setAuthChecked] = useState(() => !getAuthToken());
+  const [authChecked, setAuthChecked] = useState(
+    () => !getAuthToken() && !getRefreshToken()
+  );
+  const activeUserId = user?.id ?? null;
 
   useEffect(() => {
-    try {
-      if (selectedLessonId !== null) {
-        localStorage.setItem(SELECTED_LESSON_STORAGE_KEY, String(selectedLessonId));
-      } else {
-        localStorage.removeItem(SELECTED_LESSON_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage quota/privacy errors
-    }
-  }, [selectedLessonId]);
+    if (!authChecked || selectedLessonId === null) return;
+    saveLessonId(activeUserId, selectedLessonId);
+  }, [authChecked, activeUserId, selectedLessonId]);
 
   const refreshLessons = useCallback(async () => {
     try {
@@ -104,7 +141,9 @@ export function App() {
       setBackendError(null);
       setSelectedLessonId((prev) => {
         if (prev && data.some((l) => l.id === prev)) return prev;
-        return data[0]?.id ?? null;
+        const saved = getSavedLessonId(activeUserId);
+        if (saved && data.some((l) => l.id === saved)) return saved;
+        return pickMostRecentLessonId(data);
       });
     } catch (err) {
       setBackendError(
@@ -113,7 +152,7 @@ export function App() {
           : "Không thể kết nối máy chủ học tập."
       );
     }
-  }, []);
+  }, [activeUserId]);
 
   const refreshStreak = useCallback(async () => {
     try {
@@ -125,8 +164,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const token = getAuthToken();
-    if (!token) {
+    const hasSession = Boolean(getAuthToken() || getRefreshToken());
+    if (!hasSession) {
       setAuthChecked(true);
       return;
     }
@@ -135,13 +174,17 @@ export function App() {
       .then((res) => {
         if (res.user) {
           setUser(res.user);
+          const saved = getSavedLessonId(res.user.id);
+          if (saved !== null) {
+            setSelectedLessonId(saved);
+          }
         } else {
-          setAuthToken(null);
+          clearAuthTokens();
           setUser(null);
         }
       })
       .catch(() => {
-        setAuthToken(null);
+        clearAuthTokens();
         setUser(null);
       })
       .finally(() => {
@@ -157,18 +200,18 @@ export function App() {
       .ankiStatus()
       .then((res) => setAnkiConnected(res.connected))
       .catch(() => setAnkiConnected(false));
-  }, [authChecked, user?.id, refreshLessons, refreshStreak]);
+  }, [authChecked, activeUserId, refreshLessons, refreshStreak]);
 
   const handleAuthSuccess = (loggedInUser: AuthUser) => {
-    setSelectedLessonId(null);
+    setSelectedLessonId(getSavedLessonId(loggedInUser.id));
     setUser(loggedInUser);
     setShowAuth(false);
   };
 
   const handleLogout = () => {
-    setAuthToken(null);
-    setSelectedLessonId(null);
+    clearAuthTokens();
     setUser(null);
+    setSelectedLessonId(getSavedLessonId(null));
   };
 
   const handleCheckinToday = async () => {

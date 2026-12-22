@@ -15,6 +15,7 @@ import type {
 const rawApiBase = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 const API_BASE = rawApiBase || "/api";
 const AUTH_TOKEN_KEY = "dt_auth_token";
+const AUTH_REFRESH_TOKEN_KEY = "dt_auth_refresh_token";
 
 /**
  * Resolve a backend asset path like "/api/covers/abc.jpg" against API_BASE
@@ -51,7 +52,70 @@ export function setAuthToken(token: string | null): void {
   }
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+export function getRefreshToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_REFRESH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setRefreshToken(token: string | null): void {
+  try {
+    if (token && token.trim()) {
+      localStorage.setItem(AUTH_REFRESH_TOKEN_KEY, token.trim());
+    } else {
+      localStorage.removeItem(AUTH_REFRESH_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearAuthTokens(): void {
+  setAuthToken(null);
+  setRefreshToken(null);
+}
+
+let refreshPromise: Promise<boolean> | null = null;
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise;
+  const refresh_token = getRefreshToken();
+  if (!refresh_token) return false;
+
+  refreshPromise = (async () => {
+    try {
+      const resp = await fetch(`${API_BASE}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token }),
+      });
+      if (!resp.ok) {
+        clearAuthTokens();
+        return false;
+      }
+      const data = (await resp.json()) as Partial<AuthResponse>;
+      if (!data.access_token) {
+        clearAuthTokens();
+        return false;
+      }
+      setAuthToken(data.access_token);
+      if (data.refresh_token) {
+        setRefreshToken(data.refresh_token);
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
+
+async function request<T>(path: string, options?: RequestInit, _retried = false): Promise<T> {
   const token = getAuthToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -65,8 +129,20 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     headers,
   });
   if (!resp.ok) {
-    if (resp.status === 401 && token && !path.startsWith("/auth/")) {
-      setAuthToken(null);
+    if (
+      resp.status === 401 &&
+      !_retried &&
+      path !== "/auth/login" &&
+      path !== "/auth/register" &&
+      path !== "/auth/refresh"
+    ) {
+      const refreshed = await tryRefreshSession();
+      if (refreshed) {
+        return request<T>(path, options, true);
+      }
+      if (token) {
+        clearAuthTokens();
+      }
     }
     const errBody = await resp.json().catch(() => ({}));
     throw new Error(errBody.detail || `Lỗi API (${resp.status})`);
@@ -77,6 +153,11 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ status: string }>("/health"),
   authMe: () => request<{ user: AuthUser | null }>("/auth/me"),
+  authRefresh: (refresh_token: string) =>
+    request<AuthResponse>("/auth/refresh", {
+      method: "POST",
+      body: JSON.stringify({ refresh_token }),
+    }),
   authLogin: (email: string, password: string) =>
     request<AuthResponse>("/auth/login", {
       method: "POST",
@@ -149,7 +230,12 @@ export const api = {
     }),
 
   diagnoseRound1: (lessonId: number, user_translation: string, target_sentence?: string) =>
-    request<{ errors: MqmError[]; encouragement: string }>(`/lessons/${lessonId}/diagnose`, {
+    request<{
+      errors: MqmError[];
+      encouragement: string;
+      model_used?: string;
+      used_fallback?: boolean;
+    }>(`/lessons/${lessonId}/diagnose`, {
       method: "POST",
       body: JSON.stringify({ user_translation, target_sentence: target_sentence || null }),
     }),
@@ -162,6 +248,8 @@ export const api = {
       reference_translation: string;
       anki_cards: Array<{ front_vi: string; back_en: string; note: string }>;
       saved_cards: Flashcard[];
+      model_used?: string;
+      used_fallback?: boolean;
     }>(`/lessons/${lessonId}/revise`, {
       method: "POST",
       body: JSON.stringify({ user_translation, target_sentence: target_sentence || null }),

@@ -53,6 +53,7 @@ export function WorkspacePage({
   const [hintTab, setHintTab] = useState<"vocab" | "grammar">("vocab");
   const [draftText, setDraftText] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [gradingElapsedMs, setGradingElapsedMs] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -280,6 +281,33 @@ export function WorkspacePage({
 
   const currentStep = round2Result ? 2 : 1;
 
+  useEffect(() => {
+    if (!submitting) {
+      setGradingElapsedMs(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setGradingElapsedMs(0);
+    const id = window.setInterval(() => {
+      setGradingElapsedMs(Date.now() - startedAt);
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [submitting]);
+
+  const gradingSeconds = Math.floor(gradingElapsedMs / 1000);
+  const gradingProgress = Math.min(
+    95,
+    Math.round(8 + 87 * (1 - Math.exp(-gradingElapsedMs / 9000)))
+  );
+  const gradingStageText =
+    gradingSeconds < 3
+      ? "Đang gửi bài dịch và đối chiếu với đoạn gốc..."
+      : gradingSeconds < 8
+        ? "AI đang phân tích lỗi Chính xác & Tự nhiên (MQM)..."
+        : gradingSeconds < 16
+          ? "Đang tạo bản sửa tự nhiên và trích xuất thẻ từ vựng..."
+          : "Đang hoàn tất kết quả chấm bài (tối đa 30 giây)...";
+
   const handleRound2Submit = async () => {
     if (!lesson || !draftText.trim()) return;
     setSubmitting(true);
@@ -303,7 +331,13 @@ export function WorkspacePage({
       }
       await onRefreshLessons();
       await onRefreshStreak();
-      showToast("Đã chấm điểm và gợi ý sửa lỗi chi tiết cho bài dịch!");
+      if (res.used_fallback) {
+        showToast(
+          "Đã chấm bài xong (tự chuyển sang chế độ nhanh do model chính đang quá tải)."
+        );
+      } else {
+        showToast("Đã chấm điểm và gợi ý sửa lỗi chi tiết cho bài dịch!");
+      }
       window.setTimeout(() => {
         evalPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }, 120);
@@ -1248,6 +1282,42 @@ export function WorkspacePage({
                     </button>
                   </div>
                 </div>
+
+                {submitting && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-lg border border-light-primary/30 dark:border-dark-primary/40 bg-light-surface-container-low dark:bg-dark-surface-container-high px-4 py-3 flex flex-col gap-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-label text-label-sm">
+                      <span className="inline-flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+                        <span
+                          className={`material-symbols-outlined text-title-md text-light-primary dark:text-dark-primary${reduced ? "" : " animate-spin"}`}
+                          aria-hidden="true"
+                        >
+                          progress_activity
+                        </span>
+                        <span>{gradingStageText}</span>
+                      </span>
+                      <span className="tabular-nums text-light-primary dark:text-dark-primary font-semibold">
+                        {gradingSeconds}s / 30s · {gradingProgress}%
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Tiến độ chấm bài dịch"
+                      aria-valuenow={gradingProgress}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="w-full h-2 rounded-full bg-light-surface-container-highest dark:bg-dark-surface-container overflow-hidden"
+                    >
+                      <div
+                        className={`h-full rounded-full bg-light-primary dark:bg-dark-primary${reduced ? "" : " transition-[width] duration-300 ease-out"}`}
+                        style={{ width: `${gradingProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {errorMsg && (
                   <div
