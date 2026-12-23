@@ -486,6 +486,69 @@ def test_local_refresh_token_survives_session_wipe(monkeypatch):
             conn.close()
 
 
+def test_hydrate_attempts_from_supabase_restores_and_deduplicates(tmp_path, monkeypatch):
+    import asyncio
+    import main as main_mod
+    from database import get_connection
+
+    db_file = str(tmp_path / "hydrate.db")
+    init_db(db_file)
+
+    conn = get_connection(db_file)
+    try:
+        art_cur = conn.execute(
+            """
+            INSERT INTO articles (user_id, title, source_name, source_url, author, raw_text, word_count, created_at)
+            VALUES ('local-admin', 'Bài test Phần 5', 'Sách', '', 'Tác giả', 'Câu một. Câu hai.', 4, '2026-12-20T00:00:00+00:00')
+            """
+        )
+        lesson_cur = conn.execute(
+            """
+            INSERT INTO lessons (article_id, topic_domain, topic_register, status, created_at)
+            VALUES (?, 'Đời sống', 'reflective', 'new', '2026-12-20T00:00:00+00:00')
+            """,
+            (art_cur.lastrowid,),
+        )
+        lesson_id = lesson_cur.lastrowid
+        conn.commit()
+
+        async def fake_fetch(url, key, user_id):
+            return [
+                {
+                    "id": "abc123",
+                    "lesson_title": "Bài test Phần 5",
+                    "round": 2,
+                    "user_translation": "Sentence one.",
+                    "mqm_errors_json": "[]",
+                    "score_summary_json": '{"accuracy_score": 90, "fluency_score": 88}',
+                    "native_polish": "Sentence one.",
+                    "reference_translation": "Sentence one.",
+                    "target_sentence": "Câu một.",
+                    "created_at": "2026-12-22T09:00:00+00:00",
+                }
+            ]
+
+        monkeypatch.setattr(main_mod, "fetch_attempts_from_supabase", fake_fetch)
+        main_mod._ATTEMPTS_SYNCED_USERS.discard("local-admin")
+
+        asyncio.run(main_mod._hydrate_attempts_from_supabase(conn, "local-admin"))
+        # Force a second hydration run to confirm deduplication
+        main_mod._ATTEMPTS_SYNCED_USERS.discard("local-admin")
+        asyncio.run(main_mod._hydrate_attempts_from_supabase(conn, "local-admin"))
+
+        count = conn.execute(
+            "SELECT COUNT(*) FROM attempts WHERE lesson_id = ?", (lesson_id,)
+        ).fetchone()[0]
+        status = conn.execute(
+            "SELECT status FROM lessons WHERE id = ?", (lesson_id,)
+        ).fetchone()[0]
+        assert count == 1
+        assert status == "completed"
+    finally:
+        main_mod._ATTEMPTS_SYNCED_USERS.discard("local-admin")
+        conn.close()
+
+
 
 
 

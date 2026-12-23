@@ -47,9 +47,11 @@ from services.llm_service import (
 )
 from services.rss_service import fetch_rss_articles
 from services.supabase_service import (
+    fetch_attempts_from_supabase,
     fetch_study_logs_from_supabase,
     push_decks_to_supabase,
     test_supabase_connection,
+    upsert_attempt_to_supabase,
     upsert_study_log_to_supabase,
 )
 from services.vietnamese_chunker import chunk_paragraphs, clean_html_to_paragraphs
@@ -784,11 +786,111 @@ def get_dynamic_sitemap() -> Response:
     return Response(content=xml, media_type="application/xml; charset=utf-8")
 
 
+_ATTEMPTS_SYNCED_USERS: set[str] = set()
+
+
+async def _hydrate_attempts_from_supabase(conn: Any, uid: str) -> None:
+    if uid in _ATTEMPTS_SYNCED_USERS:
+        return
+    cfg = _get_settings_dict(conn, uid)
+    remote_rows = await fetch_attempts_from_supabase(
+        cfg.get("supabase_url", ""), cfg.get("supabase_key", ""), uid
+    )
+    if remote_rows:
+        lesson_rows = conn.execute(
+            """
+            SELECT l.id, l.status, a.title
+            FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE a.user_id = ?
+            """,
+            (uid,),
+        ).fetchall()
+        title_to_lesson: dict[str, tuple[int, str]] = {
+            (r["title"] or "").strip().lower(): (int(r["id"]), str(r["status"] or "new"))
+            for r in lesson_rows
+        }
+        status_updates: dict[int, str] = {}
+        inserted_any = False
+        for row in remote_rows:
+            title_key = str(row.get("lesson_title") or "").strip().lower()
+            lesson_info = title_to_lesson.get(title_key)
+            if not lesson_info:
+                continue
+            lesson_id, current_status = lesson_info
+            round_num = int(row.get("round") or 1)
+            target_sent = str(row.get("target_sentence") or "").strip()
+            created_at = str(row.get("created_at") or "").strip()
+            if not created_at:
+                continue
+            exists = conn.execute(
+                """
+                SELECT 1 FROM attempts
+                WHERE lesson_id = ? AND round = ? AND target_sentence = ? AND created_at = ?
+                LIMIT 1
+                """,
+                (lesson_id, round_num, target_sent, created_at),
+            ).fetchone()
+            if not exists:
+                conn.execute(
+                    """
+                    INSERT INTO attempts (
+                        lesson_id, round, user_translation, mqm_errors_json,
+                        score_summary_json, native_polish, reference_translation,
+                        target_sentence, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        lesson_id,
+                        round_num,
+                        str(row.get("user_translation") or ""),
+                        str(row.get("mqm_errors_json") or "[]"),
+                        str(row.get("score_summary_json") or "{}"),
+                        str(row.get("native_polish") or ""),
+                        str(row.get("reference_translation") or ""),
+                        target_sent,
+                        created_at,
+                    ),
+                )
+                inserted_any = True
+
+            desired = "completed" if round_num >= 2 else "drafting"
+            prev_target = status_updates.get(lesson_id, current_status)
+            rank = {"new": 0, "drafting": 1, "completed": 2}
+            if rank.get(desired, 0) > rank.get(prev_target, 0):
+                status_updates[lesson_id] = desired
+
+        for lid, new_status in status_updates.items():
+            conn.execute("UPDATE lessons SET status = ? WHERE id = ?", (new_status, lid))
+        if inserted_any or status_updates:
+            conn.commit()
+    _ATTEMPTS_SYNCED_USERS.add(uid)
+
+
+async def _sync_today_study_log_to_supabase(conn: Any, uid: str, cfg: dict[str, str]) -> None:
+    today_str = _today_vn().isoformat()
+    saved_log = conn.execute(
+        "SELECT actions_count, updated_at FROM user_study_logs WHERE user_id = ? AND study_date = ?",
+        (uid, today_str),
+    ).fetchone()
+    if saved_log:
+        await upsert_study_log_to_supabase(
+            cfg.get("supabase_url", ""),
+            cfg.get("supabase_key", ""),
+            uid,
+            today_str,
+            int(saved_log["actions_count"]),
+            str(saved_log["updated_at"]),
+        )
+
+
 @app.get("/api/lessons")
-def list_lessons(user: dict[str, str] | None = Depends(get_current_user)) -> list[dict[str, Any]]:
+async def list_lessons(user: dict[str, str] | None = Depends(get_current_user)) -> list[dict[str, Any]]:
     uid = _user_id(user)
     conn = get_connection()
     try:
+        await _hydrate_attempts_from_supabase(conn, uid)
         rows = conn.execute(
             """
             SELECT l.*, a.title, a.source_name, a.source_url, a.author, a.raw_text, a.word_count, a.cover_key
@@ -1201,7 +1303,7 @@ async def diagnose_lesson_round_1(
     try:
         row = conn.execute(
             """
-            SELECT l.id, l.vocab_hints_json, a.raw_text FROM lessons l
+            SELECT l.id, l.vocab_hints_json, a.raw_text, a.title FROM lessons l
             JOIN articles a ON a.id = l.article_id
             WHERE l.id = ? AND a.user_id = ?
             """,
@@ -1220,6 +1322,8 @@ async def diagnose_lesson_round_1(
 
         now = datetime.now(timezone.utc).isoformat()
         target_sent = (payload.target_sentence or "").strip()
+        mqm_json = json.dumps(result.get("errors", []), ensure_ascii=False)
+        score_json = json.dumps({"encouragement": result.get("encouragement", "")}, ensure_ascii=False)
         conn.execute(
             """
             INSERT INTO attempts (lesson_id, round, user_translation, mqm_errors_json, score_summary_json, target_sentence, created_at)
@@ -1228,8 +1332,8 @@ async def diagnose_lesson_round_1(
             (
                 lesson_id,
                 payload.user_translation,
-                json.dumps(result.get("errors", []), ensure_ascii=False),
-                json.dumps({"encouragement": result.get("encouragement", "")}, ensure_ascii=False),
+                mqm_json,
+                score_json,
                 target_sent,
                 now,
             ),
@@ -1237,6 +1341,21 @@ async def diagnose_lesson_round_1(
         conn.execute("UPDATE lessons SET status = 'drafting' WHERE id = ?", (lesson_id,))
         _record_study_day(conn, user_id=uid)
         conn.commit()
+        await upsert_attempt_to_supabase(
+            config.get("supabase_url", ""),
+            config.get("supabase_key", ""),
+            uid,
+            row["title"],
+            1,
+            payload.user_translation,
+            mqm_json,
+            score_json,
+            "",
+            "",
+            target_sent,
+            now,
+        )
+        await _sync_today_study_log_to_supabase(conn, uid, config)
         return result
     finally:
         conn.close()
@@ -1256,7 +1375,7 @@ async def revise_lesson_round_2(
     try:
         row = conn.execute(
             """
-            SELECT l.id, l.vocab_hints_json, a.raw_text FROM lessons l
+            SELECT l.id, l.vocab_hints_json, a.raw_text, a.title FROM lessons l
             JOIN articles a ON a.id = l.article_id
             WHERE l.id = ? AND a.user_id = ?
             """,
@@ -1283,6 +1402,10 @@ async def revise_lesson_round_2(
 
         now = datetime.now(timezone.utc).isoformat()
         target_sent = (payload.target_sentence or "").strip()
+        mqm_json = json.dumps(result.get("remaining_errors", []), ensure_ascii=False)
+        score_json = json.dumps(result.get("score", {}), ensure_ascii=False)
+        native_polish = result.get("native_polish", "")
+        ref_translation = result.get("reference_translation", "")
         conn.execute(
             """
             INSERT INTO attempts (lesson_id, round, user_translation, mqm_errors_json, score_summary_json, native_polish, reference_translation, target_sentence, created_at)
@@ -1291,10 +1414,10 @@ async def revise_lesson_round_2(
             (
                 lesson_id,
                 payload.user_translation,
-                json.dumps(result.get("remaining_errors", []), ensure_ascii=False),
-                json.dumps(result.get("score", {}), ensure_ascii=False),
-                result.get("native_polish", ""),
-                result.get("reference_translation", ""),
+                mqm_json,
+                score_json,
+                native_polish,
+                ref_translation,
                 target_sent,
                 now,
             ),
@@ -1332,6 +1455,21 @@ async def revise_lesson_round_2(
         conn.execute("UPDATE lessons SET status = 'completed' WHERE id = ?", (lesson_id,))
         _record_study_day(conn, user_id=uid)
         conn.commit()
+        await upsert_attempt_to_supabase(
+            config.get("supabase_url", ""),
+            config.get("supabase_key", ""),
+            uid,
+            row["title"],
+            2,
+            payload.user_translation,
+            mqm_json,
+            score_json,
+            native_polish,
+            ref_translation,
+            target_sent,
+            now,
+        )
+        await _sync_today_study_log_to_supabase(conn, uid, config)
         result["saved_cards"] = saved_cards
         return result
     finally:
