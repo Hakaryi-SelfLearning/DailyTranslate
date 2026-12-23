@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { api, resolveApiUrl } from "../api/client";
+import { AiGradingAnimation } from "../components/AiGradingAnimation";
 import { FocusTimer } from "../components/FocusTimer";
 import { SolutionVocabText } from "../components/SolutionVocabText";
 import type { Flashcard, Lesson, MqmError, ScoreSummary, StreakInfo } from "../types";
@@ -1287,34 +1288,41 @@ export function WorkspacePage({
                   <div
                     role="status"
                     aria-live="polite"
-                    className="rounded-lg border border-light-primary/30 dark:border-dark-primary/40 bg-light-surface-container-low dark:bg-dark-surface-container-high px-4 py-3 flex flex-col gap-2"
+                    className="rounded-xl border border-light-primary/30 dark:border-dark-primary/40 bg-light-surface-container-low dark:bg-dark-surface-container-high p-3.5 sm:p-4 flex flex-col sm:flex-row items-center gap-4"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-label text-label-sm">
-                      <span className="inline-flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-                        <span
-                          className={`material-symbols-outlined text-title-md text-light-primary dark:text-dark-primary${reduced ? "" : " animate-spin"}`}
-                          aria-hidden="true"
-                        >
-                          progress_activity
+                    <AiGradingAnimation reduced={Boolean(reduced)} />
+
+                    <div className="flex-1 w-full flex flex-col gap-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-label text-label-sm">
+                        <span className="inline-flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface font-medium">
+                          <span
+                            className={`material-symbols-outlined text-title-md text-light-primary dark:text-dark-primary${reduced ? "" : " animate-spin"}`}
+                            aria-hidden="true"
+                          >
+                            progress_activity
+                          </span>
+                          <span>{gradingStageText}</span>
                         </span>
-                        <span>{gradingStageText}</span>
-                      </span>
-                      <span className="tabular-nums text-light-primary dark:text-dark-primary font-semibold">
-                        {gradingSeconds}s / 30s · {gradingProgress}%
-                      </span>
-                    </div>
-                    <div
-                      role="progressbar"
-                      aria-label="Tiến độ chấm bài dịch"
-                      aria-valuenow={gradingProgress}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      className="w-full h-2 rounded-full bg-light-surface-container-highest dark:bg-dark-surface-container overflow-hidden"
-                    >
+                        <span className="tabular-nums text-light-primary dark:text-dark-primary font-semibold">
+                          {gradingSeconds}s / 30s · {gradingProgress}%
+                        </span>
+                      </div>
                       <div
-                        className={`h-full rounded-full bg-light-primary dark:bg-dark-primary${reduced ? "" : " transition-[width] duration-300 ease-out"}`}
-                        style={{ width: `${gradingProgress}%` }}
-                      />
+                        role="progressbar"
+                        aria-label="Tiến độ chấm bài dịch"
+                        aria-valuenow={gradingProgress}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        className="w-full h-2.5 rounded-full bg-light-surface-container-highest dark:bg-dark-surface-container overflow-hidden"
+                      >
+                        <div
+                          className={`h-full rounded-full bg-light-primary dark:bg-dark-primary${reduced ? "" : " transition-[width] duration-300 ease-out"}`}
+                          style={{ width: `${gradingProgress}%` }}
+                        />
+                      </div>
+                      <p className="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        AI đang đọc kỹ bản dịch, đối chiếu ngữ nghĩa và chuẩn bị gợi ý sửa lỗi chi tiết…
+                      </p>
                     </div>
                   </div>
                 )}
