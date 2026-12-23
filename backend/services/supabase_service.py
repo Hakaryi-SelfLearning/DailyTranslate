@@ -1,3 +1,4 @@
+import hashlib
 import re
 import unicodedata
 from datetime import datetime, timezone
@@ -241,6 +242,105 @@ async def fetch_study_logs_from_supabase(
                 params={
                     "select": "study_date,actions_count,updated_at",
                     "user_id": f"eq.{scope}",
+                },
+                headers=_build_headers(key),
+            )
+        if resp.status_code == 200:
+            data = resp.json()
+            return data if isinstance(data, list) else []
+        return []
+    except Exception:
+        return []
+
+
+def _attempt_sync_id(
+    scope: str,
+    lesson_title: str,
+    round_num: int,
+    target_sentence: str,
+    created_at: str,
+) -> str:
+    raw = f"{scope}|{lesson_title.strip().lower()}|{round_num}|{target_sentence.strip()}|{created_at}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+async def upsert_attempt_to_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+    lesson_title: str,
+    round_num: int,
+    user_translation: str,
+    mqm_errors_json: str,
+    score_summary_json: str,
+    native_polish: str,
+    reference_translation: str,
+    target_sentence: str,
+    created_at: str,
+) -> bool:
+    """Persist a single translation attempt to Supabase dt_attempts. Non-fatal on error."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    clean_title = (lesson_title or "").strip()
+    if not url or not key or not clean_title:
+        return False
+
+    scope = user_id or "guest"
+    headers = {
+        **_build_headers(key),
+        "Prefer": "resolution=merge-duplicates,return=minimal",
+    }
+    payload = [
+        {
+            "id": _attempt_sync_id(scope, clean_title, round_num, target_sentence, created_at),
+            "user_id": scope,
+            "lesson_title": clean_title,
+            "round": int(round_num),
+            "user_translation": user_translation or "",
+            "mqm_errors_json": mqm_errors_json or "[]",
+            "score_summary_json": score_summary_json or "{}",
+            "native_polish": native_polish or "",
+            "reference_translation": reference_translation or "",
+            "target_sentence": (target_sentence or "").strip(),
+            "created_at": created_at,
+        }
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.post(
+                f"{url}/rest/v1/dt_attempts",
+                headers=headers,
+                json=payload,
+            )
+        return resp.status_code < 400
+    except Exception:
+        return False
+
+
+async def fetch_attempts_from_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+) -> list[dict[str, Any]]:
+    """Fetch persisted translation attempts for a user from Supabase dt_attempts. Non-fatal on error."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    if not url or not key:
+        return []
+
+    scope = user_id or "guest"
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                f"{url}/rest/v1/dt_attempts",
+                params={
+                    "select": (
+                        "id,lesson_title,round,user_translation,mqm_errors_json,"
+                        "score_summary_json,native_polish,reference_translation,"
+                        "target_sentence,created_at"
+                    ),
+                    "user_id": f"eq.{scope}",
+                    "order": "created_at.asc",
                 },
                 headers=_build_headers(key),
             )
