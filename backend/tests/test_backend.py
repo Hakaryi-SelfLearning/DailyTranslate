@@ -549,6 +549,89 @@ def test_hydrate_attempts_from_supabase_restores_and_deduplicates(tmp_path, monk
         conn.close()
 
 
+def test_speaking_session_evaluates_every_3_turns(monkeypatch):
+    import main as main_mod
+    from database import get_connection
+    import services.llm_service as llm_mod
+
+    # Force offline speaking helpers and disable remote Supabase calls for deterministic test
+    async def no_remote_fetch(url, key, user_id):
+        return []
+
+    async def no_remote_upsert(*args, **kwargs):
+        return False
+
+    async def no_remote_delete(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr(main_mod, "fetch_speaking_sessions_from_supabase", no_remote_fetch)
+    monkeypatch.setattr(main_mod, "upsert_speaking_session_to_supabase", no_remote_upsert)
+    monkeypatch.setattr(main_mod, "delete_speaking_session_from_supabase", no_remote_delete)
+    monkeypatch.setattr(main_mod, "upsert_study_log_to_supabase", no_remote_upsert)
+    monkeypatch.setattr(
+        main_mod,
+        "_get_settings_dict",
+        lambda conn, uid="": {"api_key": "", "supabase_url": "", "supabase_key": ""},
+    )
+
+    client = TestClient(main_mod.app)
+    sid = None
+    try:
+        start_resp = client.post(
+            "/api/speaking/start",
+            json={"topic": "Du lịch & Ẩm thực", "level": "A2-B1"},
+        )
+        assert start_resp.status_code == 200
+        session = start_resp.json()
+        sid = session["id"]
+        assert session["turns_count"] == 0
+        assert len(session["messages"]) == 1
+
+        # Turns 1 & 2 should NOT trigger evaluation yet
+        r1 = client.post(
+            "/api/speaking/turn",
+            json={"session_id": sid, "user_message": "I love traveling to Da Nang."},
+        )
+        assert r1.status_code == 200
+        assert r1.json()["evaluation"] is None
+        assert r1.json()["session"]["turns_count"] == 1
+
+        r2 = client.post(
+            "/api/speaking/turn",
+            json={"session_id": sid, "user_message": "The food there is very delicious."},
+        )
+        assert r2.status_code == 200
+        assert r2.json()["evaluation"] is None
+        assert r2.json()["session"]["turns_count"] == 2
+
+        # Turn 3 MUST trigger evaluation automatically
+        r3 = client.post(
+            "/api/speaking/turn",
+            json={"session_id": sid, "user_message": "I want to visit the beach next summer."},
+        )
+        assert r3.status_code == 200
+        ev = r3.json()["evaluation"]
+        assert ev is not None
+        assert ev["after_turn"] == 3
+        assert len(ev["sentence_feedback"]) == 3
+        assert r3.json()["session"]["turns_count"] == 3
+        assert len(r3.json()["session"]["evaluations"]) == 1
+
+        # Session appears in history list
+        list_resp = client.get("/api/speaking/sessions")
+        assert list_resp.status_code == 200
+        assert any(s["id"] == sid for s in list_resp.json())
+    finally:
+        if sid:
+            conn = get_connection()
+            try:
+                conn.execute("DELETE FROM speaking_sessions WHERE id = ?", (sid,))
+                conn.commit()
+            finally:
+                conn.close()
+        _ = llm_mod
+
+
 
 
 

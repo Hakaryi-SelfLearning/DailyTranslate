@@ -210,3 +210,53 @@ export interface AuthResponse {
   refresh_token?: string;
   needs_confirmation: boolean;
 }
+
+export interface SpeakingMessage {
+  id: string;
+  role: "ai" | "user";
+  text: string;
+  vi_hint?: string;
+  created_at: string;
+}
+
+export interface SpeakingSentenceFeedback {
+  user_said: string;
+  better_version: string;
+  tip_vi: string;
+}
+
+export interface SpeakingKeyPhrase {
+  phrase_en: string;
+  meaning_vi: string;
+  example_en: string;
+}
+
+export interface SpeakingEvaluation {
+  id: string;
+  after_turn: number;
+  after_message_id: string;
+  grammar_score: number;
+  vocab_score: number;
+  fluency_score: number;
+  summary_vi: string;
+  sentence_feedback: SpeakingSentenceFeedback[];
+  key_phrases: SpeakingKeyPhrase[];
+  created_at: string;
+}
+
+export interface SpeakingSession {
+  id: string;
+  topic: string;
+  level: "A2-B1" | "B2" | "C1" | string;
+  turns_count: number;
+  messages: SpeakingMessage[];
+  evaluations: SpeakingEvaluation[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SpeakingTurnResponse {
+  session: SpeakingSession;
+  ai_message: SpeakingMessage;
+  evaluation: SpeakingEvaluation | null;
+}

@@ -322,4 +322,21 @@ export const api = {
       body: JSON.stringify(study_date ? { study_date } : {}),
     }),
   getAnalytics: () => request<AnalyticsData>("/analytics"),
+
+  listSpeakingSessions: () =>
+    request<import("../types").SpeakingSession[]>("/speaking/sessions"),
+  startSpeakingSession: (topic: string, level: string) =>
+    request<import("../types").SpeakingSession>("/speaking/start", {
+      method: "POST",
+      body: JSON.stringify({ topic, level }),
+    }),
+  sendSpeakingTurn: (session_id: string, user_message: string) =>
+    request<import("../types").SpeakingTurnResponse>("/speaking/turn", {
+      method: "POST",
+      body: JSON.stringify({ session_id, user_message }),
+    }),
+  deleteSpeakingSession: (sessionId: string) =>
+    request<{ deleted: boolean }>(`/speaking/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "DELETE",
+    }),
 };

@@ -350,3 +350,106 @@ async def fetch_attempts_from_supabase(
         return []
     except Exception:
         return []
+
+
+async def upsert_speaking_session_to_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+    session_row: dict[str, Any],
+) -> bool:
+    """Persist a speaking session (messages + evaluations) to Supabase dt_speaking_sessions."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    session_id = str(session_row.get("id") or "").strip()
+    if not url or not key or not session_id:
+        return False
+
+    scope = user_id or "guest"
+    headers = {
+        **_build_headers(key),
+        "Prefer": "resolution=merge-duplicates,return=minimal",
+    }
+    payload = [
+        {
+            "id": session_id,
+            "user_id": scope,
+            "topic": str(session_row.get("topic") or "Giao tiếp hằng ngày"),
+            "level": str(session_row.get("level") or "A2-B1"),
+            "turns_count": int(session_row.get("turns_count") or 0),
+            "messages_json": str(session_row.get("messages_json") or "[]"),
+            "evaluations_json": str(session_row.get("evaluations_json") or "[]"),
+            "created_at": str(session_row.get("created_at") or datetime.now(timezone.utc).isoformat()),
+            "updated_at": str(session_row.get("updated_at") or datetime.now(timezone.utc).isoformat()),
+        }
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.post(
+                f"{url}/rest/v1/dt_speaking_sessions",
+                headers=headers,
+                json=payload,
+            )
+        return resp.status_code < 400
+    except Exception:
+        return False
+
+
+async def fetch_speaking_sessions_from_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+) -> list[dict[str, Any]]:
+    """Fetch recent speaking sessions for a user from Supabase dt_speaking_sessions."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    if not url or not key:
+        return []
+
+    scope = user_id or "guest"
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                f"{url}/rest/v1/dt_speaking_sessions",
+                params={
+                    "select": (
+                        "id,topic,level,turns_count,messages_json,"
+                        "evaluations_json,created_at,updated_at"
+                    ),
+                    "user_id": f"eq.{scope}",
+                    "order": "updated_at.desc",
+                    "limit": "30",
+                },
+                headers=_build_headers(key),
+            )
+        if resp.status_code == 200:
+            data = resp.json()
+            return data if isinstance(data, list) else []
+        return []
+    except Exception:
+        return []
+
+
+async def delete_speaking_session_from_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+    session_id: str,
+) -> bool:
+    """Delete a speaking session from Supabase dt_speaking_sessions."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    if not url or not key or not session_id:
+        return False
+
+    scope = user_id or "guest"
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.delete(
+                f"{url}/rest/v1/dt_speaking_sessions",
+                params={"id": f"eq.{session_id}", "user_id": f"eq.{scope}"},
+                headers=_build_headers(key),
+            )
+        return resp.status_code < 400
+    except Exception:
+        return False
