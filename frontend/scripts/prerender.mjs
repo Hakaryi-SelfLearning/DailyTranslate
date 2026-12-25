@@ -18,6 +18,14 @@ const ROUTES = [
     body: "Tự dịch đoạn văn ngắn ~150 từ (Draft), nhận phân tích lỗi Accuracy & Fluency từ AI (Diagnose), chỉnh sửa bản dịch (Revise) và rút kinh nghiệm (Reflect).",
   },
   {
+    route: "/luyen-noi",
+    title: "Luyện Nói Tiếng Anh cùng AI | DailyTranslate",
+    description:
+      "Giao tiếp tiếng Anh trực tiếp với AI theo chủ đề, nhận đánh giá chi tiết về ngữ pháp, từ vựng và độ tự nhiên sau mỗi 3 câu nói.",
+    heading: "Luyện Nói Tiếng Anh cùng AI",
+    body: "Thực hành nói tiếng Anh cùng bé Robot AI với nhận diện giọng nói miễn phí trên trình duyệt, nhận chấm điểm chi tiết và gợi ý câu tự nhiên sau mỗi 3 lượt nói.",
+  },
+  {
     route: "/dich-nhanh",
     title: "Dịch Nhanh Việt ↔ Anh & Giải Thích Từ Vựng | DailyTranslate",
     description:

@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import re
+import secrets
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -40,18 +41,23 @@ from services.llm_service import (
     LlmApiError,
     diagnose_round_1,
     evaluate_round_2,
+    evaluate_speaking_batch,
     explain_vocab_in_context,
     generate_scaffolding,
+    generate_speaking_reply,
     group_flashcards_by_topic,
     translate_text,
 )
 from services.rss_service import fetch_rss_articles
 from services.supabase_service import (
+    delete_speaking_session_from_supabase,
     fetch_attempts_from_supabase,
+    fetch_speaking_sessions_from_supabase,
     fetch_study_logs_from_supabase,
     push_decks_to_supabase,
     test_supabase_connection,
     upsert_attempt_to_supabase,
+    upsert_speaking_session_to_supabase,
     upsert_study_log_to_supabase,
 )
 from services.vietnamese_chunker import chunk_paragraphs, clean_html_to_paragraphs
@@ -737,6 +743,7 @@ def get_dynamic_sitemap() -> Response:
     static_routes = [
         ("/", "daily", "1.0"),
         ("/luyen-dich", "daily", "0.9"),
+        ("/luyen-noi", "daily", "0.9"),
         ("/dich-nhanh", "weekly", "0.8"),
         ("/kho-bai-hoc", "daily", "0.8"),
         ("/the-nho", "weekly", "0.7"),
@@ -2227,3 +2234,343 @@ def update_settings(
         return _get_public_settings_dict(conn, uid)
     finally:
         conn.close()
+
+
+_SPEAKING_SYNCED_USERS: set[str] = set()
+
+
+class SpeakingStartRequest(BaseModel):
+    topic: str = "Giao tiếp hằng ngày"
+    level: str = "A2-B1"
+
+
+class SpeakingTurnRequest(BaseModel):
+    session_id: str
+    user_message: str
+
+
+def _serialize_speaking_session(row: Any) -> dict[str, Any]:
+    try:
+        messages = json.loads(row["messages_json"] or "[]")
+    except Exception:
+        messages = []
+    try:
+        evaluations = json.loads(row["evaluations_json"] or "[]")
+    except Exception:
+        evaluations = []
+    return {
+        "id": row["id"],
+        "topic": row["topic"],
+        "level": row["level"],
+        "turns_count": int(row["turns_count"] or 0),
+        "messages": messages,
+        "evaluations": evaluations,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+async def _hydrate_speaking_sessions_from_supabase(conn: Any, uid: str) -> None:
+    if uid in _SPEAKING_SYNCED_USERS:
+        return
+    cfg = _get_settings_dict(conn, uid)
+    remote_rows = await fetch_speaking_sessions_from_supabase(
+        cfg.get("supabase_url", ""), cfg.get("supabase_key", ""), uid
+    )
+    if remote_rows:
+        for row in remote_rows:
+            sid = str(row.get("id") or "").strip()
+            if not sid:
+                continue
+            conn.execute(
+                """
+                INSERT INTO speaking_sessions (
+                    id, user_id, topic, level, turns_count,
+                    messages_json, evaluations_json, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    topic = excluded.topic,
+                    level = excluded.level,
+                    turns_count = MAX(speaking_sessions.turns_count, excluded.turns_count),
+                    messages_json = CASE
+                        WHEN excluded.turns_count >= speaking_sessions.turns_count
+                        THEN excluded.messages_json
+                        ELSE speaking_sessions.messages_json
+                    END,
+                    evaluations_json = CASE
+                        WHEN excluded.turns_count >= speaking_sessions.turns_count
+                        THEN excluded.evaluations_json
+                        ELSE speaking_sessions.evaluations_json
+                    END,
+                    updated_at = MAX(speaking_sessions.updated_at, excluded.updated_at)
+                """,
+                (
+                    sid,
+                    uid,
+                    str(row.get("topic") or "Giao tiếp hằng ngày"),
+                    str(row.get("level") or "A2-B1"),
+                    int(row.get("turns_count") or 0),
+                    str(row.get("messages_json") or "[]"),
+                    str(row.get("evaluations_json") or "[]"),
+                    str(row.get("created_at") or datetime.now(timezone.utc).isoformat()),
+                    str(row.get("updated_at") or datetime.now(timezone.utc).isoformat()),
+                ),
+            )
+        conn.commit()
+    _SPEAKING_SYNCED_USERS.add(uid)
+
+
+@app.get("/api/speaking/sessions")
+async def list_speaking_sessions(
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        await _hydrate_speaking_sessions_from_supabase(conn, uid)
+        rows = conn.execute(
+            """
+            SELECT id, topic, level, turns_count, messages_json, evaluations_json, created_at, updated_at
+            FROM speaking_sessions
+            WHERE user_id = ?
+            ORDER BY updated_at DESC
+            LIMIT 30
+            """,
+            (uid,),
+        ).fetchall()
+        return [_serialize_speaking_session(r) for r in rows]
+    finally:
+        conn.close()
+
+
+@app.post("/api/speaking/start")
+async def start_speaking_session(
+    payload: SpeakingStartRequest,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
+    topic = (payload.topic or "").strip() or "Giao tiếp hằng ngày"
+    level = (payload.level or "").strip() or "A2-B1"
+    if level not in ("A2-B1", "B2", "C1"):
+        level = "A2-B1"
+
+    conn = get_connection()
+    try:
+        cfg = _get_settings_dict(conn, uid)
+        try:
+            opening = await generate_speaking_reply(topic, level, [], "", cfg)
+        except LlmApiError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        now = datetime.now(timezone.utc).isoformat()
+        session_id = f"spk-{secrets.token_hex(6)}"
+        ai_msg = {
+            "id": f"m-{secrets.token_hex(4)}",
+            "role": "ai",
+            "text": opening["reply_en"],
+            "vi_hint": opening.get("reply_vi_hint", ""),
+            "created_at": now,
+        }
+        messages_json = json.dumps([ai_msg], ensure_ascii=False)
+        evaluations_json = "[]"
+
+        conn.execute(
+            """
+            INSERT INTO speaking_sessions (
+                id, user_id, topic, level, turns_count,
+                messages_json, evaluations_json, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+            """,
+            (session_id, uid, topic, level, messages_json, evaluations_json, now, now),
+        )
+        conn.commit()
+
+        session_row = {
+            "id": session_id,
+            "topic": topic,
+            "level": level,
+            "turns_count": 0,
+            "messages_json": messages_json,
+            "evaluations_json": evaluations_json,
+            "created_at": now,
+            "updated_at": now,
+        }
+        await upsert_speaking_session_to_supabase(
+            cfg.get("supabase_url", ""), cfg.get("supabase_key", ""), uid, session_row
+        )
+        return {
+            "id": session_id,
+            "topic": topic,
+            "level": level,
+            "turns_count": 0,
+            "messages": [ai_msg],
+            "evaluations": [],
+            "created_at": now,
+            "updated_at": now,
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/api/speaking/turn")
+async def speaking_turn(
+    payload: SpeakingTurnRequest,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
+    user_text = (payload.user_message or "").strip()
+    if not user_text:
+        raise HTTPException(status_code=400, detail="Vui lòng nói hoặc nhập câu tiếng Anh.")
+
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            """
+            SELECT id, topic, level, turns_count, messages_json, evaluations_json, created_at, updated_at
+            FROM speaking_sessions
+            WHERE id = ? AND user_id = ?
+            """,
+            (payload.session_id.strip(), uid),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy buổi luyện nói.")
+
+        cfg = _get_settings_dict(conn, uid)
+        topic = row["topic"]
+        level = row["level"]
+        messages: list[dict[str, Any]] = json.loads(row["messages_json"] or "[]")
+        evaluations: list[dict[str, Any]] = json.loads(row["evaluations_json"] or "[]")
+
+        now_user = datetime.now(timezone.utc).isoformat()
+        user_msg = {
+            "id": f"m-{secrets.token_hex(4)}",
+            "role": "user",
+            "text": user_text,
+            "created_at": now_user,
+        }
+        messages.append(user_msg)
+        turns_count = int(row["turns_count"] or 0) + 1
+        should_eval = turns_count % 3 == 0
+
+        history_for_llm = [
+            {"role": m.get("role", "user"), "text": m.get("text", "")}
+            for m in messages[:-1]
+        ]
+
+        try:
+            if should_eval:
+                recent_3_user = [
+                    m.get("text", "")
+                    for m in messages
+                    if m.get("role") == "user"
+                ][-3:]
+                reply_res, eval_res = await asyncio.gather(
+                    generate_speaking_reply(topic, level, history_for_llm, user_text, cfg),
+                    evaluate_speaking_batch(
+                        topic, level, recent_3_user, history_for_llm + [{"role": "user", "text": user_text}], cfg
+                    ),
+                )
+            else:
+                reply_res = await generate_speaking_reply(
+                    topic, level, history_for_llm, user_text, cfg
+                )
+                eval_res = None
+        except LlmApiError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        now_ai = datetime.now(timezone.utc).isoformat()
+        ai_msg = {
+            "id": f"m-{secrets.token_hex(4)}",
+            "role": "ai",
+            "text": reply_res["reply_en"],
+            "vi_hint": reply_res.get("reply_vi_hint", ""),
+            "created_at": now_ai,
+        }
+        messages.append(ai_msg)
+
+        new_evaluation: dict[str, Any] | None = None
+        if eval_res is not None:
+            new_evaluation = {
+                "id": f"ev-{secrets.token_hex(4)}",
+                "after_turn": turns_count,
+                "after_message_id": user_msg["id"],
+                "grammar_score": eval_res["grammar_score"],
+                "vocab_score": eval_res["vocab_score"],
+                "fluency_score": eval_res["fluency_score"],
+                "summary_vi": eval_res["summary_vi"],
+                "sentence_feedback": eval_res["sentence_feedback"],
+                "key_phrases": eval_res["key_phrases"],
+                "created_at": now_ai,
+            }
+            evaluations.append(new_evaluation)
+
+        messages_json = json.dumps(messages, ensure_ascii=False)
+        evaluations_json = json.dumps(evaluations, ensure_ascii=False)
+
+        conn.execute(
+            """
+            UPDATE speaking_sessions
+            SET turns_count = ?, messages_json = ?, evaluations_json = ?, updated_at = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (turns_count, messages_json, evaluations_json, now_ai, row["id"], uid),
+        )
+        _record_study_day(conn, user_id=uid)
+        conn.commit()
+
+        session_row = {
+            "id": row["id"],
+            "topic": topic,
+            "level": level,
+            "turns_count": turns_count,
+            "messages_json": messages_json,
+            "evaluations_json": evaluations_json,
+            "created_at": row["created_at"],
+            "updated_at": now_ai,
+        }
+        await upsert_speaking_session_to_supabase(
+            cfg.get("supabase_url", ""), cfg.get("supabase_key", ""), uid, session_row
+        )
+        await _sync_today_study_log_to_supabase(conn, uid, cfg)
+
+        return {
+            "session": {
+                "id": row["id"],
+                "topic": topic,
+                "level": level,
+                "turns_count": turns_count,
+                "messages": messages,
+                "evaluations": evaluations,
+                "created_at": row["created_at"],
+                "updated_at": now_ai,
+            },
+            "ai_message": ai_msg,
+            "evaluation": new_evaluation,
+        }
+    finally:
+        conn.close()
+
+
+@app.delete("/api/speaking/sessions/{session_id}")
+async def delete_speaking_session(
+    session_id: str,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, bool]:
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "DELETE FROM speaking_sessions WHERE id = ? AND user_id = ?",
+            (session_id.strip(), uid),
+        )
+        conn.commit()
+        cfg = _get_settings_dict(conn, uid)
+    finally:
+        conn.close()
+
+    await delete_speaking_session_from_supabase(
+        cfg.get("supabase_url", ""), cfg.get("supabase_key", ""), uid, session_id.strip()
+    )
+    return {"deleted": cur.rowcount > 0}

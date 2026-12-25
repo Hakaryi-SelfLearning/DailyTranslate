@@ -14,6 +14,12 @@ export const TAB_SEO_MAP: Record<NavTab, RouteSeoMeta> = {
     description:
       "Luyện dịch chủ động Việt → Anh mỗi ngày với đoạn văn ~150 từ, AI chẩn đoán lỗi theo chu trình Draft – Diagnose – Revise – Reflect.",
   },
+  speaking: {
+    path: "/luyen-noi",
+    title: "Luyện Nói Tiếng Anh cùng AI | DailyTranslate",
+    description:
+      "Giao tiếp tiếng Anh trực tiếp với AI theo chủ đề, nhận đánh giá chi tiết về ngữ pháp, từ vựng và độ tự nhiên sau mỗi 3 câu nói.",
+  },
   translate: {
     path: "/dich-nhanh",
     title: "Dịch Nhanh Việt ↔ Anh & Giải Thích Từ Vựng | DailyTranslate",
@@ -56,6 +62,7 @@ export const HOME_SEO: RouteSeoMeta = {
 const PATH_TO_TAB: Record<string, NavTab> = {
   "/": "workspace",
   "/luyen-dich": "workspace",
+  "/luyen-noi": "speaking",
   "/dich-nhanh": "translate",
   "/kho-bai-hoc": "library",
   "/the-nho": "flashcards",

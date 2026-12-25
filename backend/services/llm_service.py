@@ -764,3 +764,227 @@ async def translate_text(
         "key_vocab": key_vocab[:5],
         "offline": False,
     }
+
+
+SPEAKING_REPLY_SYSTEM_PROMPT = """You are a warm, upbeat, and encouraging English speaking partner for a Vietnamese learner.
+Adjust vocabulary and sentence complexity to the requested CEFR level (A2-B1, B2, or C1).
+Keep the conversation natural, fun, and focused on the chosen topic.
+
+Return a flat JSON object with EXACTLY these 2 keys:
+{
+  "reply_en": string (natural spoken English, 1 to 3 concise sentences, ending with a friendly follow-up question to keep the learner talking),
+  "reply_vi_hint": string (short natural Vietnamese translation of reply_en so the learner can peek if stuck)
+}
+
+Rules:
+- Never lecture or correct grammar inside reply_en (detailed evaluation happens separately every 3 turns).
+- If mode is "opening", greet the learner warmly and ask an inviting first question about the topic.
+- Output valid JSON only."""
+
+
+SPEAKING_EVAL_SYSTEM_PROMPT = """You are an encouraging English speaking coach evaluating a Vietnamese learner's recent 3 spoken turns.
+Analyze accuracy, vocabulary range, naturalness, and fluency based on the conversation context and target CEFR level.
+
+Return a flat JSON object with EXACTLY this structure:
+{
+  "grammar_score": integer (0-100),
+  "vocab_score": integer (0-100),
+  "fluency_score": integer (0-100),
+  "summary_vi": string (concise, motivating Vietnamese feedback summarizing strengths and 1-2 main things to improve),
+  "sentence_feedback": [
+    {
+      "user_said": string (exact learner turn),
+      "better_version": string (natural, polished English phrasing keeping the learner's meaning),
+      "tip_vi": string (short Vietnamese explanation of what improved or a grammar/vocab tip)
+    }
+  ],
+  "key_phrases": [
+    {
+      "phrase_en": string (useful English phrase/collocation from the better versions or topic, concise 2-5 words),
+      "meaning_vi": string (clear Vietnamese meaning),
+      "example_en": string (one short natural English example sentence using phrase_en)
+    }
+  ]
+}
+
+Rules:
+- Provide one sentence_feedback entry for each of the learner's recent turns.
+- Provide 2 to 4 useful key_phrases ready to save as flashcards.
+- Output valid JSON only."""
+
+
+def _offline_speaking_reply(topic: str, level: str, user_message: str) -> dict[str, Any]:
+    if not user_message.strip():
+        return {
+            "reply_en": (
+                f"Hi there! Let's practice speaking about {topic} at level {level}. "
+                "To start off, what is the first thing that comes to your mind about this topic?"
+            ),
+            "reply_vi_hint": (
+                f"Chào bạn! Hãy cùng luyện nói về chủ đề {topic} ở mức {level} nhé. "
+                "Để bắt đầu, điều đầu tiên bạn nghĩ đến về chủ đề này là gì?"
+            ),
+            "offline": True,
+        }
+    return {
+        "reply_en": (
+            "That's really interesting! Thanks for sharing that with me. "
+            "Could you tell me a bit more about how you feel about it or give an example?"
+        ),
+        "reply_vi_hint": (
+            "Nghe thú vị thật đấy! Cảm ơn bạn đã chia sẻ. "
+            "Bạn có thể kể thêm một chút về cảm nhận của bạn hoặc cho một ví dụ không?"
+        ),
+        "offline": True,
+    }
+
+
+def _offline_speaking_eval(turns: list[str]) -> dict[str, Any]:
+    feedback = [
+        {
+            "user_said": t,
+            "better_version": t,
+            "tip_vi": "Chế độ Offline: hãy cấu hình Gemini API Key trong Cài Đặt để AI sửa chi tiết ngữ pháp và từ vựng.",
+        }
+        for t in turns
+    ]
+    return {
+        "grammar_score": 80,
+        "vocab_score": 78,
+        "fluency_score": 82,
+        "summary_vi": "Bạn đã hoàn thành 3 lượt nói liên tiếp rất tốt! (Chế độ Offline chưa có chấm điểm chi tiết từ AI.)",
+        "sentence_feedback": feedback,
+        "key_phrases": [
+            {
+                "phrase_en": "come to mind",
+                "meaning_vi": "nảy ra trong đầu",
+                "example_en": "The first thing that comes to mind is my morning coffee.",
+            }
+        ],
+        "offline": True,
+    }
+
+
+async def generate_speaking_reply(
+    topic: str,
+    level: str,
+    history: list[dict[str, str]],
+    user_message: str,
+    config: dict[str, str],
+) -> dict[str, Any]:
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_speaking_reply(topic, level, user_message)
+
+    provider = config.get("provider", "gemini")
+    configured_model = (config.get("step1_model") or "").strip()
+    if provider == "gemini":
+        model = "gemini-flash-lite-latest"
+        fast_fallbacks = [
+            "gemini-flash-lite-latest",
+            "gemini-3.1-flash-lite",
+            configured_model,
+            "gemini-3.5-flash-lite",
+        ]
+    else:
+        model = configured_model or "gemini-flash-lite-latest"
+        fast_fallbacks = None
+
+    recent = history[-8:] if history else []
+    mode = "opening" if not user_message.strip() else "reply"
+    user_prompt = json.dumps(
+        {
+            "mode": mode,
+            "topic": topic,
+            "level": level,
+            "recent_conversation": recent,
+            "latest_user_message": user_message.strip(),
+        },
+        ensure_ascii=False,
+    )
+    data = await _call_llm_json(
+        provider,
+        model,
+        api_key,
+        SPEAKING_REPLY_SYSTEM_PROMPT,
+        user_prompt,
+        fast_mode=True,
+        request_timeout=7.0,
+        total_budget_seconds=11.0,
+        fallback_override=fast_fallbacks,
+    )
+    return {
+        "reply_en": str(data.get("reply_en") or "").strip()
+        or _offline_speaking_reply(topic, level, user_message)["reply_en"],
+        "reply_vi_hint": str(data.get("reply_vi_hint") or "").strip(),
+        "offline": False,
+    }
+
+
+async def evaluate_speaking_batch(
+    topic: str,
+    level: str,
+    recent_turns: list[str],
+    conversation_context: list[dict[str, str]],
+    config: dict[str, str],
+) -> dict[str, Any]:
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_speaking_eval(recent_turns)
+
+    provider = config.get("provider", "gemini")
+    configured_model = (config.get("step2_model") or "").strip()
+    if provider == "gemini":
+        primary_model = configured_model or "gemini-3.8-flash"
+        eval_fallbacks = [
+            primary_model,
+            "gemini-3.1-flash-lite",
+            "gemini-flash-lite-latest",
+        ]
+        req_timeout = 15.0
+        thinking_level: str | None = "low"
+    else:
+        primary_model = configured_model or "gemini-3.8-flash"
+        eval_fallbacks = None
+        req_timeout = 22.0
+        thinking_level = None
+
+    user_prompt = json.dumps(
+        {
+            "topic": topic,
+            "level": level,
+            "recent_3_user_turns": recent_turns,
+            "conversation_context": conversation_context[-10:],
+        },
+        ensure_ascii=False,
+    )
+    data = await _call_llm_json(
+        provider,
+        primary_model,
+        api_key,
+        SPEAKING_EVAL_SYSTEM_PROMPT,
+        user_prompt,
+        fast_mode=True,
+        request_timeout=req_timeout,
+        total_budget_seconds=25.0,
+        fallback_override=eval_fallbacks,
+        thinking_level=thinking_level,
+    )
+
+    def _clamp_score(val: Any, fallback: int = 80) -> int:
+        try:
+            return max(0, min(100, int(val)))
+        except Exception:
+            return fallback
+
+    fb = data.get("sentence_feedback")
+    phrases = data.get("key_phrases")
+    return {
+        "grammar_score": _clamp_score(data.get("grammar_score")),
+        "vocab_score": _clamp_score(data.get("vocab_score")),
+        "fluency_score": _clamp_score(data.get("fluency_score")),
+        "summary_vi": str(data.get("summary_vi") or "").strip(),
+        "sentence_feedback": fb if isinstance(fb, list) else [],
+        "key_phrases": phrases[:5] if isinstance(phrases, list) else [],
+        "offline": False,
+    }

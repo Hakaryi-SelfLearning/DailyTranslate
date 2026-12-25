@@ -187,6 +187,17 @@ def init_db(db_path: str | None = None) -> None:
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES local_users(id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS speaking_sessions (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL DEFAULT '',
+                topic TEXT NOT NULL,
+                level TEXT NOT NULL DEFAULT 'A2-B1',
+                turns_count INTEGER NOT NULL DEFAULT 0,
+                messages_json TEXT NOT NULL DEFAULT '[]',
+                evaluations_json TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             """
         )
         usl_count = conn.execute("SELECT COUNT(*) FROM user_study_logs").fetchone()[0]

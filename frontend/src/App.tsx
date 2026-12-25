@@ -15,6 +15,7 @@ import { FlashcardsPage } from "./pages/FlashcardsPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { PublicLessonPage } from "./pages/PublicLessonPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SpeakingPage } from "./pages/SpeakingPage";
 import { TranslatePage } from "./pages/TranslatePage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 import {
@@ -283,6 +284,10 @@ export function App() {
                   streak={streak}
                   onRefreshStreak={refreshStreak}
                 />
+              )}
+
+              {activeTab === "speaking" && (
+                <SpeakingPage onRefreshStreak={refreshStreak} />
               )}
 
               {activeTab === "translate" && <TranslatePage />}
