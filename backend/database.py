@@ -192,6 +192,7 @@ def init_db(db_path: str | None = None) -> None:
                 user_id TEXT NOT NULL DEFAULT '',
                 topic TEXT NOT NULL,
                 level TEXT NOT NULL DEFAULT 'A2-B1',
+                eval_interval INTEGER NOT NULL DEFAULT 3,
                 turns_count INTEGER NOT NULL DEFAULT 0,
                 messages_json TEXT NOT NULL DEFAULT '[]',
                 evaluations_json TEXT NOT NULL DEFAULT '[]',
@@ -200,6 +201,13 @@ def init_db(db_path: str | None = None) -> None:
             );
             """
         )
+        spk_cols = {
+            r["name"] for r in conn.execute("PRAGMA table_info(speaking_sessions)").fetchall()
+        }
+        if "eval_interval" not in spk_cols:
+            conn.execute(
+                "ALTER TABLE speaking_sessions ADD COLUMN eval_interval INTEGER NOT NULL DEFAULT 3"
+            )
         usl_count = conn.execute("SELECT COUNT(*) FROM user_study_logs").fetchone()[0]
         if usl_count == 0:
             conn.execute(

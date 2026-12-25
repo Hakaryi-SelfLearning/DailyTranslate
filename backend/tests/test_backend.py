@@ -632,6 +632,67 @@ def test_speaking_session_evaluates_every_3_turns(monkeypatch):
         _ = llm_mod
 
 
+def test_speaking_session_supports_custom_eval_interval_5(monkeypatch):
+    import main as main_mod
+    from database import get_connection
+
+    async def no_remote_fetch(url, key, user_id):
+        return []
+
+    async def no_remote_upsert(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr(main_mod, "fetch_speaking_sessions_from_supabase", no_remote_fetch)
+    monkeypatch.setattr(main_mod, "upsert_speaking_session_to_supabase", no_remote_upsert)
+    monkeypatch.setattr(main_mod, "upsert_study_log_to_supabase", no_remote_upsert)
+    monkeypatch.setattr(
+        main_mod,
+        "_get_settings_dict",
+        lambda conn, uid="": {"api_key": "", "supabase_url": "", "supabase_key": ""},
+    )
+
+    client = TestClient(main_mod.app)
+    sid = None
+    try:
+        start_resp = client.post(
+            "/api/speaking/start",
+            json={"topic": "Tán gẫu tự do", "level": "B2", "eval_interval": 5},
+        )
+        assert start_resp.status_code == 200
+        session = start_resp.json()
+        sid = session["id"]
+        assert session["eval_interval"] == 5
+
+        for idx in range(1, 5):
+            r = client.post(
+                "/api/speaking/turn",
+                json={"session_id": sid, "user_message": f"Sample sentence number {idx}."},
+            )
+            assert r.status_code == 200
+            assert r.json()["evaluation"] is None
+            assert r.json()["session"]["turns_count"] == idx
+
+        r5 = client.post(
+            "/api/speaking/turn",
+            json={"session_id": sid, "user_message": "Final sentence number 5."},
+        )
+        assert r5.status_code == 200
+        ev = r5.json()["evaluation"]
+        assert ev is not None
+        assert ev["after_turn"] == 5
+        assert ev["batch_size"] == 5
+        assert len(ev["sentence_feedback"]) == 5
+        assert r5.json()["session"]["eval_interval"] == 5
+    finally:
+        if sid:
+            conn = get_connection()
+            try:
+                conn.execute("DELETE FROM speaking_sessions WHERE id = ?", (sid,))
+                conn.commit()
+            finally:
+                conn.close()
+
+
 
 
 

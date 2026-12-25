@@ -2242,11 +2242,20 @@ _SPEAKING_SYNCED_USERS: set[str] = set()
 class SpeakingStartRequest(BaseModel):
     topic: str = "Giao tiếp hằng ngày"
     level: str = "A2-B1"
+    eval_interval: int = 3
 
 
 class SpeakingTurnRequest(BaseModel):
     session_id: str
     user_message: str
+
+
+def _normalize_eval_interval(value: Any) -> int:
+    try:
+        parsed = int(value)
+        return parsed if parsed in (3, 5, 7) else 3
+    except Exception:
+        return 3
 
 
 def _serialize_speaking_session(row: Any) -> dict[str, Any]:
@@ -2258,10 +2267,12 @@ def _serialize_speaking_session(row: Any) -> dict[str, Any]:
         evaluations = json.loads(row["evaluations_json"] or "[]")
     except Exception:
         evaluations = []
+    raw_interval = row["eval_interval"] if "eval_interval" in row.keys() else 3
     return {
         "id": row["id"],
         "topic": row["topic"],
         "level": row["level"],
+        "eval_interval": _normalize_eval_interval(raw_interval),
         "turns_count": int(row["turns_count"] or 0),
         "messages": messages,
         "evaluations": evaluations,
@@ -2285,13 +2296,14 @@ async def _hydrate_speaking_sessions_from_supabase(conn: Any, uid: str) -> None:
             conn.execute(
                 """
                 INSERT INTO speaking_sessions (
-                    id, user_id, topic, level, turns_count,
+                    id, user_id, topic, level, eval_interval, turns_count,
                     messages_json, evaluations_json, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     topic = excluded.topic,
                     level = excluded.level,
+                    eval_interval = excluded.eval_interval,
                     turns_count = MAX(speaking_sessions.turns_count, excluded.turns_count),
                     messages_json = CASE
                         WHEN excluded.turns_count >= speaking_sessions.turns_count
@@ -2310,6 +2322,7 @@ async def _hydrate_speaking_sessions_from_supabase(conn: Any, uid: str) -> None:
                     uid,
                     str(row.get("topic") or "Giao tiếp hằng ngày"),
                     str(row.get("level") or "A2-B1"),
+                    _normalize_eval_interval(row.get("eval_interval")),
                     int(row.get("turns_count") or 0),
                     str(row.get("messages_json") or "[]"),
                     str(row.get("evaluations_json") or "[]"),
@@ -2331,7 +2344,7 @@ async def list_speaking_sessions(
         await _hydrate_speaking_sessions_from_supabase(conn, uid)
         rows = conn.execute(
             """
-            SELECT id, topic, level, turns_count, messages_json, evaluations_json, created_at, updated_at
+            SELECT id, topic, level, eval_interval, turns_count, messages_json, evaluations_json, created_at, updated_at
             FROM speaking_sessions
             WHERE user_id = ?
             ORDER BY updated_at DESC
@@ -2354,6 +2367,7 @@ async def start_speaking_session(
     level = (payload.level or "").strip() or "A2-B1"
     if level not in ("A2-B1", "B2", "C1"):
         level = "A2-B1"
+    eval_interval = _normalize_eval_interval(payload.eval_interval)
 
     conn = get_connection()
     try:
@@ -2378,12 +2392,12 @@ async def start_speaking_session(
         conn.execute(
             """
             INSERT INTO speaking_sessions (
-                id, user_id, topic, level, turns_count,
+                id, user_id, topic, level, eval_interval, turns_count,
                 messages_json, evaluations_json, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
             """,
-            (session_id, uid, topic, level, messages_json, evaluations_json, now, now),
+            (session_id, uid, topic, level, eval_interval, messages_json, evaluations_json, now, now),
         )
         conn.commit()
 
@@ -2391,6 +2405,7 @@ async def start_speaking_session(
             "id": session_id,
             "topic": topic,
             "level": level,
+            "eval_interval": eval_interval,
             "turns_count": 0,
             "messages_json": messages_json,
             "evaluations_json": evaluations_json,
@@ -2404,6 +2419,7 @@ async def start_speaking_session(
             "id": session_id,
             "topic": topic,
             "level": level,
+            "eval_interval": eval_interval,
             "turns_count": 0,
             "messages": [ai_msg],
             "evaluations": [],
@@ -2428,7 +2444,7 @@ async def speaking_turn(
     try:
         row = conn.execute(
             """
-            SELECT id, topic, level, turns_count, messages_json, evaluations_json, created_at, updated_at
+            SELECT id, topic, level, eval_interval, turns_count, messages_json, evaluations_json, created_at, updated_at
             FROM speaking_sessions
             WHERE id = ? AND user_id = ?
             """,
@@ -2440,6 +2456,7 @@ async def speaking_turn(
         cfg = _get_settings_dict(conn, uid)
         topic = row["topic"]
         level = row["level"]
+        eval_interval = _normalize_eval_interval(row["eval_interval"])
         messages: list[dict[str, Any]] = json.loads(row["messages_json"] or "[]")
         evaluations: list[dict[str, Any]] = json.loads(row["evaluations_json"] or "[]")
 
@@ -2452,7 +2469,7 @@ async def speaking_turn(
         }
         messages.append(user_msg)
         turns_count = int(row["turns_count"] or 0) + 1
-        should_eval = turns_count % 3 == 0
+        should_eval = turns_count % eval_interval == 0
 
         history_for_llm = [
             {"role": m.get("role", "user"), "text": m.get("text", "")}
@@ -2461,15 +2478,15 @@ async def speaking_turn(
 
         try:
             if should_eval:
-                recent_3_user = [
+                recent_user_turns = [
                     m.get("text", "")
                     for m in messages
                     if m.get("role") == "user"
-                ][-3:]
+                ][-eval_interval:]
                 reply_res, eval_res = await asyncio.gather(
                     generate_speaking_reply(topic, level, history_for_llm, user_text, cfg),
                     evaluate_speaking_batch(
-                        topic, level, recent_3_user, history_for_llm + [{"role": "user", "text": user_text}], cfg
+                        topic, level, recent_user_turns, history_for_llm + [{"role": "user", "text": user_text}], cfg
                     ),
                 )
             else:
@@ -2495,6 +2512,7 @@ async def speaking_turn(
             new_evaluation = {
                 "id": f"ev-{secrets.token_hex(4)}",
                 "after_turn": turns_count,
+                "batch_size": eval_interval,
                 "after_message_id": user_msg["id"],
                 "grammar_score": eval_res["grammar_score"],
                 "vocab_score": eval_res["vocab_score"],
@@ -2524,6 +2542,7 @@ async def speaking_turn(
             "id": row["id"],
             "topic": topic,
             "level": level,
+            "eval_interval": eval_interval,
             "turns_count": turns_count,
             "messages_json": messages_json,
             "evaluations_json": evaluations_json,
@@ -2540,6 +2559,7 @@ async def speaking_turn(
                 "id": row["id"],
                 "topic": topic,
                 "level": level,
+                "eval_interval": eval_interval,
                 "turns_count": turns_count,
                 "messages": messages,
                 "evaluations": evaluations,
