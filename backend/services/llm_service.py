@@ -782,7 +782,7 @@ Rules:
 - Output valid JSON only."""
 
 
-SPEAKING_EVAL_SYSTEM_PROMPT = """You are an encouraging English speaking coach evaluating a Vietnamese learner's recent 3 spoken turns.
+SPEAKING_EVAL_SYSTEM_PROMPT = """You are an encouraging English speaking coach evaluating a Vietnamese learner's recent batch of spoken turns (3, 5, or 7 turns).
 Analyze accuracy, vocabulary range, naturalness, and fluency based on the conversation context and target CEFR level.
 
 Return a flat JSON object with EXACTLY this structure:
@@ -852,7 +852,7 @@ def _offline_speaking_eval(turns: list[str]) -> dict[str, Any]:
         "grammar_score": 80,
         "vocab_score": 78,
         "fluency_score": 82,
-        "summary_vi": "Bạn đã hoàn thành 3 lượt nói liên tiếp rất tốt! (Chế độ Offline chưa có chấm điểm chi tiết từ AI.)",
+        "summary_vi": f"Bạn đã hoàn thành {len(turns)} lượt nói liên tiếp rất tốt! (Chế độ Offline chưa có chấm điểm chi tiết từ AI.)",
         "sentence_feedback": feedback,
         "key_phrases": [
             {
@@ -953,8 +953,9 @@ async def evaluate_speaking_batch(
         {
             "topic": topic,
             "level": level,
-            "recent_3_user_turns": recent_turns,
-            "conversation_context": conversation_context[-10:],
+            "turn_count": len(recent_turns),
+            "recent_user_turns": recent_turns,
+            "conversation_context": conversation_context[-14:],
         },
         ensure_ascii=False,
     )

@@ -234,6 +234,7 @@ export interface SpeakingKeyPhrase {
 export interface SpeakingEvaluation {
   id: string;
   after_turn: number;
+  batch_size?: number;
   after_message_id: string;
   grammar_score: number;
   vocab_score: number;
@@ -248,6 +249,7 @@ export interface SpeakingSession {
   id: string;
   topic: string;
   level: "A2-B1" | "B2" | "C1" | string;
+  eval_interval: number;
   turns_count: number;
   messages: SpeakingMessage[];
   evaluations: SpeakingEvaluation[];

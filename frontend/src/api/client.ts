@@ -325,10 +325,10 @@ export const api = {
 
   listSpeakingSessions: () =>
     request<import("../types").SpeakingSession[]>("/speaking/sessions"),
-  startSpeakingSession: (topic: string, level: string) =>
+  startSpeakingSession: (topic: string, level: string, eval_interval = 3) =>
     request<import("../types").SpeakingSession>("/speaking/start", {
       method: "POST",
-      body: JSON.stringify({ topic, level }),
+      body: JSON.stringify({ topic, level, eval_interval }),
     }),
   sendSpeakingTurn: (session_id: string, user_message: string) =>
     request<import("../types").SpeakingTurnResponse>("/speaking/turn", {

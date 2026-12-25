@@ -50,6 +50,12 @@ const LEVELS: Array<{ id: "A2-B1" | "B2" | "C1"; label: string; hint: string }> 
   { id: "C1", label: "C1", hint: "Nâng cao, diễn đạt sắc bén" },
 ];
 
+const EVAL_INTERVALS = [
+  { value: 3, label: "3 câu", hint: "Nhanh gọn" },
+  { value: 5, label: "5 câu", hint: "Tiêu chuẩn" },
+  { value: 7, label: "7 câu", hint: "Trò chuyện sâu" },
+] as const;
+
 type SpeechRecognitionLike = {
   lang: string;
   interimResults: boolean;
@@ -80,6 +86,7 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
   const [selectedTopic, setSelectedTopic] = useState<string>(TOPIC_PRESETS[0].title);
   const [customTopic, setCustomTopic] = useState<string>("");
   const [level, setLevel] = useState<"A2-B1" | "B2" | "C1">("A2-B1");
+  const [evalInterval, setEvalInterval] = useState<3 | 5 | 7>(3);
   const [accent, setAccent] = useState<"en-US" | "en-GB">("en-US");
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [autoSpeak, setAutoSpeak] = useState<boolean>(true);
@@ -219,7 +226,7 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
     stopListening();
     stopSpeaking();
     try {
-      const created = await api.startSpeakingSession(finalTopic, level);
+      const created = await api.startSpeakingSession(finalTopic, level, evalInterval);
       setActiveSession(created);
       setSessions((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
       setInputText("");
@@ -257,7 +264,8 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
       ]);
       await onRefreshStreak();
       if (res.evaluation) {
-        showToast("Tuyệt vời! AI đã đánh giá xong 3 câu nói vừa rồi của bạn.");
+        const batchSize = res.evaluation.batch_size || res.session.eval_interval || 3;
+        showToast(`Tuyệt vời! AI đã đánh giá xong ${batchSize} câu nói vừa rồi của bạn.`);
       }
       if (autoSpeak && res.ai_message?.text) {
         speakAiReply(res.ai_message.text);
@@ -311,12 +319,15 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
         ? "listening"
         : "idle";
 
+  const activeEvalInterval = activeSession?.eval_interval || 3;
+  const turnsInBatch = activeSession ? activeSession.turns_count % activeEvalInterval : 0;
+
   const statusLabel =
     robotState === "listening"
       ? "Đang lắng nghe bạn nói..."
       : robotState === "thinking"
-        ? activeSession && (activeSession.turns_count + 1) % 3 === 0 && isSending
-          ? "AI đang trả lời & chấm 3 câu vừa nói..."
+        ? activeSession && (activeSession.turns_count + 1) % activeEvalInterval === 0 && isSending
+          ? `AI đang trả lời & chấm ${activeEvalInterval} câu vừa nói...`
           : "AI đang suy nghĩ câu trả lời..."
         : robotState === "speaking"
           ? "AI đang nói..."
@@ -330,8 +341,6 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
     }
     return map;
   }, [activeSession]);
-
-  const turnsInBatch = activeSession ? activeSession.turns_count % 3 : 0;
 
   return (
     <div className="flex flex-col gap-gutter-lg">
@@ -358,7 +367,7 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
             <span>Luyện Nói Tiếng Anh cùng AI</span>
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Hội thoại trực tiếp với bé Robot AI — cứ sau mỗi <strong>3 câu nói</strong> sẽ nhận bảng đánh giá chi tiết &amp; gợi ý nâng cấp câu.
+            Hội thoại trực tiếp với bé Robot AI — tự chọn độ dài lượt trò chuyện (<strong>3, 5 hoặc 7 câu</strong>) để nhận bảng đánh giá chi tiết &amp; gợi ý nâng cấp câu.
           </p>
         </div>
 
@@ -403,7 +412,7 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
                   Xin chào! Hôm nay mình nói chuyện về chủ đề gì nhé?
                 </h2>
                 <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Chọn một chủ đề gợi ý hoặc tự nhập tình huống bạn muốn luyện. Robot sẽ nói bằng giọng tiếng Anh và chấm điểm sau mỗi 3 lượt bạn nói!
+                  Chọn chủ đề, độ dài lượt trò chuyện (3 / 5 / 7 câu) và bắt đầu nói ngay. Robot sẽ trò chuyện bằng giọng tiếng Anh và chấm điểm chi tiết cuối mỗi lượt!
                 </p>
                 {!speechSupported && (
                   <p className="font-label text-label-sm text-amber-600 dark:text-amber-400">
@@ -532,6 +541,32 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
               </div>
             </div>
 
+            {/* Conversation length / evaluation interval */}
+            <div className="flex flex-col gap-2">
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant font-semibold">
+                4. Độ dài trò chuyện trước mỗi lần chấm điểm
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {EVAL_INTERVALS.map((opt) => {
+                  const active = evalInterval === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setEvalInterval(opt.value)}
+                      className={`px-4 py-2 rounded-lg font-label text-label-sm border tabular-nums transition ${
+                        active
+                          ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary border-transparent font-semibold"
+                          : "border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
+                      }`}
+                    >
+                      {opt.label} · {opt.hint}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <label className="inline-flex items-center gap-2 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant cursor-pointer">
                 <input
@@ -590,6 +625,9 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
                           <div className="flex flex-wrap items-center gap-2 font-label text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                             <span className="px-2 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container">
                               {s.level}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container">
+                              {s.eval_interval || 3} câu/lượt
                             </span>
                             <span>{s.turns_count} câu đã nói</span>
                             <span>· {s.evaluations.length} lượt chấm</span>
@@ -653,18 +691,18 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
                 </span>
               </div>
 
-              {/* 3-turn evaluation progress indicator */}
+              {/* Evaluation progress indicator */}
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                  <span>Tiến độ nhận đánh giá AI (mỗi 3 câu nói)</span>
+                  <span>Tiến độ nhận đánh giá AI (mỗi {activeEvalInterval} câu nói)</span>
                   <strong className="text-light-primary dark:text-dark-primary">
                     {turnsInBatch === 0 && activeSession.turns_count > 0
-                      ? "3/3 — Đã chấm xong!"
-                      : `${turnsInBatch}/3 câu`}
+                      ? `${activeEvalInterval}/${activeEvalInterval} — Đã chấm xong!`
+                      : `${turnsInBatch}/${activeEvalInterval} câu`}
                   </strong>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {[1, 2, 3].map((step) => {
+                <div className="flex gap-1.5">
+                  {Array.from({ length: activeEvalInterval }, (_, idx) => idx + 1).map((step) => {
                     const filled =
                       turnsInBatch === 0 && activeSession.turns_count > 0
                         ? true
@@ -672,7 +710,7 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
                     return (
                       <div
                         key={step}
-                        className={`h-2.5 rounded-full transition-all duration-300 ${
+                        className={`flex-1 h-2.5 rounded-full transition-all duration-300 ${
                           filled
                             ? "bg-light-primary dark:bg-dark-primary"
                             : "bg-light-surface-container-highest dark:bg-dark-surface-container-high"
@@ -768,7 +806,9 @@ export function SpeakingPage({ onRefreshStreak }: SpeakingPageProps) {
                             workspace_premium
                           </span>
                           <span>
-                            Đánh giá lượt nói {Math.max(1, evalCard.after_turn - 2)}–{evalCard.after_turn}
+                            Đánh giá lượt nói{" "}
+                            {Math.max(1, evalCard.after_turn - (evalCard.batch_size || activeEvalInterval) + 1)}–
+                            {evalCard.after_turn}
                           </span>
                         </h3>
                         <div className="flex flex-wrap gap-2 font-label text-label-sm tabular-nums">

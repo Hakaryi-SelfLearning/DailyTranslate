@@ -376,6 +376,7 @@ async def upsert_speaking_session_to_supabase(
             "user_id": scope,
             "topic": str(session_row.get("topic") or "Giao tiếp hằng ngày"),
             "level": str(session_row.get("level") or "A2-B1"),
+            "eval_interval": int(session_row.get("eval_interval") or 3),
             "turns_count": int(session_row.get("turns_count") or 0),
             "messages_json": str(session_row.get("messages_json") or "[]"),
             "evaluations_json": str(session_row.get("evaluations_json") or "[]"),
@@ -413,7 +414,7 @@ async def fetch_speaking_sessions_from_supabase(
                 f"{url}/rest/v1/dt_speaking_sessions",
                 params={
                     "select": (
-                        "id,topic,level,turns_count,messages_json,"
+                        "id,topic,level,eval_interval,turns_count,messages_json,"
                         "evaluations_json,created_at,updated_at"
                     ),
                     "user_id": f"eq.{scope}",
