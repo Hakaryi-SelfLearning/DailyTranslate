@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { api } from "../api/client";
-import type { AnalyticsData } from "../types";
+import { ErrorDrillPanel } from "../components/ErrorDrillPanel";
+import type { AnalyticsData, ErrorPatternReport } from "../types";
 import {
   handleGlowPointerMove,
   handleTiltPointerLeave,
@@ -24,15 +25,34 @@ export function AnalyticsPage() {
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorFilter, setErrorFilter] = useState<ErrorSeverityFilter>("all");
+  const [patternReport, setPatternReport] = useState<ErrorPatternReport | null>(null);
+  const [analyzingPatterns, setAnalyzingPatterns] = useState(false);
+  const [patternErr, setPatternErr] = useState<string | null>(null);
   const reducedMotion = useReducedMotion() ?? false;
 
   useEffect(() => {
     api
       .getAnalytics()
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        setPatternReport(res.cached_error_patterns ?? null);
+      })
       .catch(() => setData(null))
       .finally(() => setLoading(false));
   }, []);
+
+  const handleAnalyzePatterns = async () => {
+    setAnalyzingPatterns(true);
+    setPatternErr(null);
+    try {
+      const report = await api.analyzeErrorPatterns();
+      setPatternReport(report);
+    } catch (err) {
+      setPatternErr(err instanceof Error ? err.message : "Không thể phân tích bản đồ lỗi lúc này.");
+    } finally {
+      setAnalyzingPatterns(false);
+    }
+  };
 
   const filteredErrors = useMemo(() => {
     if (!data) return [];
@@ -127,10 +147,10 @@ export function AnalyticsPage() {
         </div>
       </section>
 
-      {/* 1. KPI Overview Cards (4 Columns, 3D Tilt + Glassmorphism) */}
+      {/* 1. KPI Overview Cards (5 Columns, 3D Tilt + Glassmorphism) */}
       <section
         aria-label="Chỉ số tổng quan"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-gutter-md items-stretch"
       >
         {/* KPI 1 */}
         <div className="perspective-card stagger-item" style={{ animationDelay: "20ms" }}>
@@ -256,6 +276,40 @@ export function AnalyticsPage() {
             </div>
             <span className="relative z-10 font-label text-label-sm text-light-secondary dark:text-dark-secondary tabular-nums">
               {data.total_attempts} lượt dịch hoàn tất
+            </span>
+          </article>
+        </div>
+
+        {/* KPI 5: Avg Independence */}
+        <div className="perspective-card stagger-item" style={{ animationDelay: "220ms" }}>
+          <article
+            onPointerMove={(e) => {
+              handleGlowPointerMove(e);
+              handleTiltPointerMove(e, 4.5);
+            }}
+            onPointerLeave={handleTiltPointerLeave}
+            className="tilt-card-inner glow-surface neon-glass-card h-full rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-sm"
+          >
+            <div className="relative z-10 flex items-center justify-between">
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Độ tự lực trung bình
+              </span>
+              <span className="material-symbols-outlined text-title-lg text-emerald-600 dark:text-emerald-400" aria-hidden="true">
+                self_improvement
+              </span>
+            </div>
+            <div className="relative z-10 flex items-baseline gap-2">
+              <span className="font-display text-headline-lg text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {data.adaptive_scaffolding?.avg_independence ?? 100}
+              </span>
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                / 100
+              </span>
+            </div>
+            <span className="relative z-10 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {data.adaptive_scaffolding?.should_suggest_fade
+                ? "Sẵn sàng giảm giàn giáo!"
+                : "Dựa trên số gợi ý đã mở"}
             </span>
           </article>
         </div>
@@ -498,6 +552,161 @@ export function AnalyticsPage() {
           </div>
         )}
       </section>
+
+      {/* 4. Fossilized Error Patterns & Targeted Drills */}
+      <section className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+        <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex flex-col gap-0.5">
+            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface flex items-center gap-2">
+              <span
+                className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary"
+                aria-hidden="true"
+              >
+                hub
+              </span>
+              <span>Bản đồ Lỗi Hóa Thạch (Lỗi lặp lại)</span>
+            </h2>
+            <p className="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              AI gom cụm các lỗi bạn mắc lặp đi lặp lại thành quy tắc sửa nhanh &amp; bài Drill vá lỗ hổng.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={analyzingPatterns}
+            onClick={handleAnalyzePatterns}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-sm shadow-sm disabled:opacity-50"
+          >
+            <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+              {analyzingPatterns ? "hourglass_top" : "auto_fix_high"}
+            </span>
+            <span>
+              {analyzingPatterns
+                ? "Đang phân tích..."
+                : patternReport
+                  ? "Cập nhật phân tích lỗi"
+                  : "Phân tích lỗi lặp lại"}
+            </span>
+          </button>
+        </header>
+
+        {patternErr && (
+          <p className="font-label text-label-sm text-light-error dark:text-dark-error">{patternErr}</p>
+        )}
+
+        {patternReport ? (
+          <div className="flex flex-col gap-gutter-md">
+            <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high px-4 py-3 border border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
+              <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                {patternReport.summary_vi}
+              </p>
+              <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                Đã phân tích {patternReport.analyzed_error_count} lỗi
+              </span>
+            </div>
+
+            {patternReport.patterns.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                {patternReport.patterns.map((pat) => (
+                  <article
+                    key={pat.id}
+                    className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                        {pat.title_vi}
+                      </h3>
+                      <span className="px-2.5 py-0.5 rounded-full bg-light-secondary/15 dark:bg-dark-secondary/20 text-light-secondary dark:text-dark-secondary font-label text-label-sm tabular-nums shrink-0">
+                        ×{pat.count}
+                      </span>
+                    </div>
+                    <p className="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {pat.explanation_vi}
+                    </p>
+                    <p className="font-body text-label-sm text-light-primary dark:text-dark-primary bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-1.5 rounded-md border border-light-primary/25">
+                      <strong>Quy tắc nhớ nhanh:</strong> {pat.fix_rule_vi}
+                    </p>
+                    {pat.examples?.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {pat.examples.map((ex, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2 py-0.5 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container font-mono text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                          >
+                            “{ex}”
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant italic">
+            Chưa có bản đồ lỗi. Bấm <strong>“Phân tích lỗi lặp lại”</strong> để gom cụm các lỗi MQM từ lịch sử bài dịch của bạn.
+          </p>
+        )}
+
+        <ErrorDrillPanel
+          patterns={patternReport?.patterns ?? []}
+          onCompleted={() => {
+            api
+              .getAnalytics()
+              .then((res) => setData(res))
+              .catch(() => {});
+          }}
+        />
+      </section>
+
+      {/* 5. Recent Reflections Journal */}
+      {data.recent_reflections && data.recent_reflections.length > 0 && (
+        <section className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+          <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface flex items-center gap-2">
+            <span
+              className="material-symbols-outlined text-title-lg text-light-secondary dark:text-dark-secondary"
+              aria-hidden="true"
+            >
+              psychology
+            </span>
+            <span>Nhật ký Suy ngẫm (Reflections)</span>
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+            {data.recent_reflections.map((refl) => (
+              <article
+                key={refl.id}
+                className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <span className="truncate font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    {refl.lesson_title || `Bài #${refl.lesson_id}`}
+                  </span>
+                  <span className="tabular-nums shrink-0">
+                    {refl.created_at.slice(0, 10)}
+                  </span>
+                </div>
+                {refl.selected_errors.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {refl.selected_errors.map((tag) => (
+                      <span
+                        key={tag}
+                        className="px-2 py-0.5 rounded-full bg-light-secondary/15 dark:bg-dark-secondary/20 text-light-secondary dark:text-dark-secondary font-label text-label-sm"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {refl.note && (
+                  <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                    “{refl.note}”
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

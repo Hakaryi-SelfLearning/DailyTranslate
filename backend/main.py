@@ -39,12 +39,16 @@ from services.cover_service import (
 )
 from services.llm_service import (
     LlmApiError,
+    analyze_error_patterns,
     diagnose_round_1,
+    evaluate_retranslation,
     evaluate_round_2,
     evaluate_speaking_batch,
     explain_vocab_in_context,
     generate_scaffolding,
     generate_speaking_reply,
+    generate_targeted_drill,
+    grade_targeted_drill,
     group_flashcards_by_topic,
     translate_text,
 )
@@ -258,6 +262,8 @@ def _serialize_lesson(conn: Any, row: Any) -> dict[str, Any]:
                 "native_polish": a["native_polish"] if "native_polish" in a.keys() else "",
                 "reference_translation": a["reference_translation"] if "reference_translation" in a.keys() else "",
                 "target_sentence": a["target_sentence"] if "target_sentence" in a.keys() else "",
+                "independence_score": a["independence_score"] if "independence_score" in a.keys() else 100,
+                "revealed_hints_count": a["revealed_hints_count"] if "revealed_hints_count" in a.keys() else 0,
                 "created_at": a["created_at"],
             }
         )
@@ -349,10 +355,106 @@ def _resolve_duplicate_titles(conn: Any, articles: list[dict[str, Any]], user_id
         art["cover_key"] = compute_cover_key(b)
 
 
+def _get_known_terms(conn: Any, user_id: str) -> list[str]:
+    rows = conn.execute(
+        "SELECT term_en FROM known_vocab WHERE user_id = ? ORDER BY id DESC LIMIT 80",
+        (user_id,),
+    ).fetchall()
+    return [r["term_en"] for r in rows if r["term_en"]]
+
+
+def _compute_independence_score(
+    revealed_hints_count: int, total_hints_count: int, scaffolding_level: str
+) -> int:
+    lvl = (scaffolding_level or "full").strip().lower()
+    if lvl == "hidden":
+        return 100
+    if total_hints_count <= 0:
+        return 100
+    revealed = max(0, min(revealed_hints_count, total_hints_count))
+    return max(20, round(100 - (revealed / total_hints_count) * 70))
+
+
+def _enqueue_retranslation_if_needed(
+    conn: Any,
+    user_id: str,
+    lesson_id: int,
+    lesson_title: str,
+    source_vi: str,
+    user_translation: str,
+    native_polish: str,
+    remaining_errors: list[dict[str, Any]],
+    prev_errors: list[dict[str, Any]],
+    score_summary: dict[str, Any],
+    now_dt: datetime,
+) -> bool:
+    has_remaining_major = any(
+        str(e.get("severity", "")).lower() == "major" for e in (remaining_errors or [])
+    )
+    has_prev_major = any(
+        str(e.get("severity", "")).lower() == "major" for e in (prev_errors or [])
+    )
+    acc = score_summary.get("accuracy_score")
+    flu = score_summary.get("fluency_score")
+    avg_score = (
+        (float(acc) + float(flu)) / 2
+        if isinstance(acc, (int, float)) and isinstance(flu, (int, float))
+        else 100.0
+    )
+    if not has_remaining_major and not (has_prev_major and avg_score < 85):
+        return False
+
+    clean_vi = (source_vi or "").strip()
+    if not clean_vi:
+        return False
+    if len(clean_vi) > 420:
+        first_sent = re.split(r"(?<=[.!?…])\s+|\n+", clean_vi)[0].strip()
+        clean_vi = first_sent if len(first_sent) >= 20 else clean_vi[:400].strip()
+
+    relevant_errors = remaining_errors if has_remaining_major else prev_errors
+    due_at = (now_dt + timedelta(days=3)).isoformat()
+    now_iso = now_dt.isoformat()
+    conn.execute(
+        """
+        INSERT INTO retranslation_queue (
+            user_id, lesson_id, lesson_title, source_vi,
+            original_translation, original_native_polish, original_errors_json,
+            stage, due_at, last_score, last_attempt_text, completed, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?, ?)
+        ON CONFLICT(user_id, lesson_id, source_vi) DO UPDATE SET
+            lesson_title = excluded.lesson_title,
+            original_translation = excluded.original_translation,
+            original_native_polish = excluded.original_native_polish,
+            original_errors_json = excluded.original_errors_json,
+            stage = 0,
+            due_at = excluded.due_at,
+            completed = 0,
+            updated_at = excluded.updated_at
+        """,
+        (
+            user_id,
+            lesson_id,
+            lesson_title,
+            clean_vi,
+            user_translation,
+            native_polish,
+            json.dumps(relevant_errors[:8], ensure_ascii=False),
+            due_at,
+            int(round(avg_score)) if avg_score <= 100 else None,
+            user_translation,
+            now_iso,
+            now_iso,
+        ),
+    )
+    return True
+
+
 async def _save_articles_as_lessons(
     conn: Any, articles: list[dict[str, Any]], auto_scaffold: bool, user_id: str = ""
 ) -> list[int]:
     config = _get_settings_dict(conn, user_id)
+    known_terms = _get_known_terms(conn, user_id)
     now = datetime.now(timezone.utc).isoformat()
     _resolve_duplicate_titles(conn, articles, user_id)
     created_lessons: list[int] = []
@@ -380,7 +482,7 @@ async def _save_articles_as_lessons(
         )
         article_id = cur.lastrowid
         scaffold = (
-            await generate_scaffolding(art["raw_text"], config)
+            await generate_scaffolding(art["raw_text"], config, known_terms=known_terms)
             if auto_scaffold
             else {"topic_and_tone": {"domain": "", "register": "casual"}, "vocab_hints": [], "grammar_hints": []}
         )
@@ -473,6 +575,39 @@ class VocabExplainRequest(BaseModel):
 class DraftRequest(BaseModel):
     user_translation: str
     target_sentence: str | None = None
+    revealed_hints_count: int = 0
+    total_hints_count: int = 0
+    scaffolding_level: str = "full"
+
+
+class KnownVocabRequest(BaseModel):
+    term_en: str
+    vi_phrase: str = ""
+
+
+class ReflectionRequest(BaseModel):
+    attempt_id: int | None = None
+    selected_errors: list[str] = []
+    note: str = ""
+
+
+class DrillGenerateRequest(BaseModel):
+    pattern_ids: list[str] | None = None
+    count: int = 4
+
+
+class DrillGradeItem(BaseModel):
+    vi_sentence: str
+    user_translation: str
+    target_pattern: str = ""
+
+
+class DrillGradeRequest(BaseModel):
+    items: list[DrillGradeItem]
+
+
+class RetranslationSubmitRequest(BaseModel):
+    user_translation: str
 
 
 class AnkiSyncRequest(BaseModel):
@@ -1271,8 +1406,9 @@ async def regenerate_scaffold(
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
         config = _get_settings_dict(conn, uid)
+        known_terms = _get_known_terms(conn, uid)
         try:
-            scaffold = await generate_scaffolding(row["raw_text"], config)
+            scaffold = await generate_scaffolding(row["raw_text"], config, known_terms=known_terms)
         except LlmApiError as exc:
             raise HTTPException(status_code=502, detail=str(exc))
         topic = scaffold.get("topic_and_tone", {})
@@ -1407,16 +1543,24 @@ async def revise_lesson_round_2(
         except LlmApiError as exc:
             raise HTTPException(status_code=502, detail=str(exc))
 
-        now = datetime.now(timezone.utc).isoformat()
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
         target_sent = (payload.target_sentence or "").strip()
         mqm_json = json.dumps(result.get("remaining_errors", []), ensure_ascii=False)
         score_json = json.dumps(result.get("score", {}), ensure_ascii=False)
         native_polish = result.get("native_polish", "")
         ref_translation = result.get("reference_translation", "")
-        conn.execute(
+        independence_score = _compute_independence_score(
+            payload.revealed_hints_count, payload.total_hints_count, payload.scaffolding_level
+        )
+        cur = conn.execute(
             """
-            INSERT INTO attempts (lesson_id, round, user_translation, mqm_errors_json, score_summary_json, native_polish, reference_translation, target_sentence, created_at)
-            VALUES (?, 2, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO attempts (
+                lesson_id, round, user_translation, mqm_errors_json, score_summary_json,
+                native_polish, reference_translation, target_sentence,
+                independence_score, revealed_hints_count, created_at
+            )
+            VALUES (?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 lesson_id,
@@ -1426,8 +1570,25 @@ async def revise_lesson_round_2(
                 native_polish,
                 ref_translation,
                 target_sent,
+                independence_score,
+                max(0, payload.revealed_hints_count),
                 now,
             ),
+        )
+        attempt_id = cur.lastrowid
+
+        enqueued_retranslation = _enqueue_retranslation_if_needed(
+            conn=conn,
+            user_id=uid,
+            lesson_id=lesson_id,
+            lesson_title=row["title"],
+            source_vi=source_text,
+            user_translation=payload.user_translation,
+            native_polish=native_polish,
+            remaining_errors=result.get("remaining_errors", []),
+            prev_errors=prev_errors,
+            score_summary=result.get("score", {}),
+            now_dt=now_dt,
         )
 
         saved_cards = []
@@ -1478,6 +1639,10 @@ async def revise_lesson_round_2(
         )
         await _sync_today_study_log_to_supabase(conn, uid, config)
         result["saved_cards"] = saved_cards
+        result["attempt_id"] = attempt_id
+        result["independence_score"] = independence_score
+        result["revealed_hints_count"] = max(0, payload.revealed_hints_count)
+        result["enqueued_retranslation"] = enqueued_retranslation
         return result
     finally:
         conn.close()
@@ -2183,6 +2348,73 @@ def get_analytics(user: dict[str, str] | None = Depends(get_current_user)) -> di
         avg_accuracy = round(sum(acc_scores) / len(acc_scores)) if acc_scores else 0
         avg_fluency = round(sum(flu_scores) / len(flu_scores)) if flu_scores else 0
 
+        # Compute adaptive scaffolding & independence metrics
+        ind_scores = [
+            int(r["independence_score"])
+            for r in attempt_rows
+            if r["round"] == 2
+            and "independence_score" in r.keys()
+            and r["independence_score"] is not None
+        ]
+        avg_independence = round(sum(ind_scores) / len(ind_scores)) if ind_scores else 100
+        recent_r2 = score_history[-5:]
+        recent_avg_score = (
+            round(
+                sum((item["accuracy_score"] + item["fluency_score"]) / 2 for item in recent_r2)
+                / len(recent_r2)
+            )
+            if recent_r2
+            else 0
+        )
+        should_suggest_fade = len(recent_r2) >= 5 and recent_avg_score >= 85
+        suggested_level = (
+            "hidden"
+            if should_suggest_fade and recent_avg_score >= 92
+            else ("vocab_only" if should_suggest_fade else None)
+        )
+
+        # Fetch recent reflections
+        refl_rows = conn.execute(
+            """
+            SELECT r.id, r.lesson_id, r.attempt_id, r.selected_errors_json, r.note, r.created_at,
+                   a.title AS lesson_title
+            FROM lesson_reflections r
+            JOIN lessons l ON l.id = r.lesson_id
+            JOIN articles a ON a.id = l.article_id
+            WHERE r.user_id = ?
+            ORDER BY r.id DESC
+            LIMIT 10
+            """,
+            (uid,),
+        ).fetchall()
+        recent_reflections = [
+            {
+                "id": rr["id"],
+                "lesson_id": rr["lesson_id"],
+                "lesson_title": rr["lesson_title"],
+                "attempt_id": rr["attempt_id"],
+                "selected_errors": json.loads(rr["selected_errors_json"] or "[]"),
+                "note": rr["note"],
+                "created_at": rr["created_at"],
+            }
+            for rr in refl_rows
+        ]
+
+        # Fetch cached error patterns
+        cache_row = conn.execute(
+            "SELECT * FROM error_pattern_cache WHERE user_id = ?", (uid,)
+        ).fetchone()
+        cached_error_patterns = (
+            {
+                "summary_vi": cache_row["summary_vi"],
+                "patterns": json.loads(cache_row["patterns_json"] or "[]"),
+                "analyzed_error_count": cache_row["analyzed_error_count"],
+                "updated_at": cache_row["updated_at"],
+            }
+            if cache_row
+            else None
+        )
+
         return {
             "completed_lessons": completed_lessons,
             "total_lessons": total_lessons,
@@ -2198,6 +2430,420 @@ def get_analytics(user: dict[str, str] | None = Depends(get_current_user)) -> di
             },
             "score_history": score_history[-12:],
             "recent_errors": list(reversed(all_errors[-12:])),
+            "adaptive_scaffolding": {
+                "recent_avg_score": recent_avg_score,
+                "recent_lessons_count": len(recent_r2),
+                "should_suggest_fade": should_suggest_fade,
+                "suggested_level": suggested_level,
+                "avg_independence": avg_independence,
+            },
+            "recent_reflections": recent_reflections,
+            "cached_error_patterns": cached_error_patterns,
+        }
+    finally:
+        conn.close()
+
+
+# ---- Known Vocab (Lọc từ đã biết) ----
+
+@app.get("/api/known-vocab")
+def list_known_vocab(user: dict[str, str] | None = Depends(get_current_user)) -> list[dict[str, Any]]:
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT id, term_en, vi_phrase, created_at FROM known_vocab WHERE user_id = ? ORDER BY id DESC",
+            (uid,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+@app.post("/api/known-vocab")
+def add_known_vocab(
+    payload: KnownVocabRequest, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, Any]:
+    term = payload.term_en.strip()
+    if not term:
+        raise HTTPException(status_code=400, detail="Vui lòng cung cấp từ/cụm tiếng Anh.")
+    uid = _user_id(user)
+    now = datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    try:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO known_vocab (user_id, term_en, vi_phrase, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (uid, term.lower(), payload.vi_phrase.strip(), now),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT id, term_en, vi_phrase, created_at FROM known_vocab WHERE user_id = ? AND term_en = ?",
+            (uid, term.lower()),
+        ).fetchone()
+        return dict(row)
+    finally:
+        conn.close()
+
+
+@app.delete("/api/known-vocab/{vocab_id}")
+def delete_known_vocab(
+    vocab_id: int, user: dict[str, str] | None = Depends(get_current_user)
+) -> dict[str, bool]:
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "DELETE FROM known_vocab WHERE id = ? AND user_id = ?", (vocab_id, uid)
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Không tìm thấy từ trong danh sách đã biết.")
+        return {"deleted": True}
+    finally:
+        conn.close()
+
+
+# ---- Micro-Reflection ----
+
+@app.get("/api/lessons/{lesson_id}/reflections")
+def list_lesson_reflections(
+    lesson_id: int, user: dict[str, str] | None = Depends(get_current_user)
+) -> list[dict[str, Any]]:
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT r.id, r.lesson_id, r.attempt_id, r.selected_errors_json, r.note, r.created_at
+            FROM lesson_reflections r
+            WHERE r.lesson_id = ? AND r.user_id = ?
+            ORDER BY r.id DESC
+            """,
+            (lesson_id, uid),
+        ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "lesson_id": r["lesson_id"],
+                "attempt_id": r["attempt_id"],
+                "selected_errors": json.loads(r["selected_errors_json"] or "[]"),
+                "note": r["note"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+@app.post("/api/lessons/{lesson_id}/reflections")
+def create_lesson_reflection(
+    lesson_id: int,
+    payload: ReflectionRequest,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
+    selected = [str(e).strip() for e in (payload.selected_errors or []) if str(e).strip()][:5]
+    note = payload.note.strip()
+    if not selected and not note:
+        raise HTTPException(status_code=400, detail="Hãy chọn ít nhất 1 lỗi hoặc ghi 1 câu rút kinh nghiệm.")
+    conn = get_connection()
+    try:
+        exists = conn.execute(
+            """
+            SELECT l.id FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE l.id = ? AND a.user_id = ?
+            """,
+            (lesson_id, uid),
+        ).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
+        now = datetime.now(timezone.utc).isoformat()
+        cur = conn.execute(
+            """
+            INSERT INTO lesson_reflections (user_id, lesson_id, attempt_id, selected_errors_json, note, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (uid, lesson_id, payload.attempt_id, json.dumps(selected, ensure_ascii=False), note, now),
+        )
+        conn.commit()
+        return {
+            "id": cur.lastrowid,
+            "lesson_id": lesson_id,
+            "attempt_id": payload.attempt_id,
+            "selected_errors": selected,
+            "note": note,
+            "created_at": now,
+        }
+    finally:
+        conn.close()
+
+
+# ---- Fossilized Error Patterns & Targeted Drills ----
+
+def _collect_user_mqm_errors(conn: Any, uid: str, limit: int = 40) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT att.mqm_errors_json, a.title AS lesson_title
+        FROM attempts att
+        JOIN lessons l ON l.id = att.lesson_id
+        JOIN articles a ON a.id = l.article_id
+        WHERE a.user_id = ?
+        ORDER BY att.id DESC
+        LIMIT 30
+        """,
+        (uid,),
+    ).fetchall()
+    errors: list[dict[str, Any]] = []
+    for r in rows:
+        for e in json.loads(r["mqm_errors_json"] or "[]"):
+            if isinstance(e, dict):
+                errors.append(
+                    {
+                        "span_error": e.get("span_error", ""),
+                        "category": e.get("category", "Fluency/Style"),
+                        "severity": e.get("severity", "Minor"),
+                        "hint_to_fix": e.get("hint_to_fix", ""),
+                        "lesson_title": r["lesson_title"],
+                    }
+                )
+            if len(errors) >= limit:
+                return errors
+    return errors
+
+
+@app.post("/api/analytics/error-patterns")
+async def analyze_user_error_patterns(
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        errors = _collect_user_mqm_errors(conn, uid, limit=40)
+        config = _get_settings_dict(conn, uid)
+        result = await analyze_error_patterns(errors, config)
+        now = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """
+            INSERT INTO error_pattern_cache (user_id, patterns_json, summary_vi, analyzed_error_count, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                patterns_json = excluded.patterns_json,
+                summary_vi = excluded.summary_vi,
+                analyzed_error_count = excluded.analyzed_error_count,
+                updated_at = excluded.updated_at
+            """,
+            (
+                uid,
+                json.dumps(result.get("patterns", []), ensure_ascii=False),
+                result.get("summary_vi", ""),
+                len(errors),
+                now,
+            ),
+        )
+        conn.commit()
+        return {
+            "summary_vi": result.get("summary_vi", ""),
+            "patterns": result.get("patterns", []),
+            "analyzed_error_count": len(errors),
+            "updated_at": now,
+            "offline": bool(result.get("offline", False)),
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/api/drills/generate")
+async def create_targeted_drill(
+    payload: DrillGenerateRequest,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        cache_row = conn.execute(
+            "SELECT * FROM error_pattern_cache WHERE user_id = ?", (uid,)
+        ).fetchone()
+        config = _get_settings_dict(conn, uid)
+        if cache_row:
+            patterns = json.loads(cache_row["patterns_json"] or "[]")
+        else:
+            errors = _collect_user_mqm_errors(conn, uid, limit=40)
+            analyzed = await analyze_error_patterns(errors, config)
+            patterns = analyzed.get("patterns", [])
+        if payload.pattern_ids:
+            id_set = {pid.strip() for pid in payload.pattern_ids if pid.strip()}
+            selected = [p for p in patterns if str(p.get("id", "")) in id_set]
+            if selected:
+                patterns = selected
+        count = max(3, min(5, int(payload.count or 4)))
+        drill = await generate_targeted_drill(patterns, config, count=count)
+        return drill
+    finally:
+        conn.close()
+
+
+@app.post("/api/drills/grade")
+async def submit_targeted_drill(
+    payload: DrillGradeRequest,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Không có câu Drill nào để chấm.")
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        config = _get_settings_dict(conn, uid)
+        items_dict = [it.model_dump() for it in payload.items]
+        result = await grade_targeted_drill(items_dict, config)
+        _record_study_day(conn, user_id=uid)
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+# ---- Delayed Re-translation (3 / 7 / 21 ngày) ----
+
+_RETRANSLATION_INTERVALS = {0: 3, 1: 7, 2: 21}
+
+
+@app.get("/api/retranslation/due")
+def get_due_retranslations(
+    include_upcoming: bool = False,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    try:
+        total_pending = conn.execute(
+            "SELECT COUNT(*) FROM retranslation_queue WHERE user_id = ? AND completed = 0",
+            (uid,),
+        ).fetchone()[0]
+        if include_upcoming:
+            rows = conn.execute(
+                """
+                SELECT * FROM retranslation_queue
+                WHERE user_id = ? AND completed = 0
+                ORDER BY due_at ASC LIMIT 20
+                """,
+                (uid,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM retranslation_queue
+                WHERE user_id = ? AND completed = 0 AND due_at <= ?
+                ORDER BY due_at ASC LIMIT 20
+                """,
+                (uid, now_iso),
+            ).fetchall()
+        due_count = conn.execute(
+            "SELECT COUNT(*) FROM retranslation_queue WHERE user_id = ? AND completed = 0 AND due_at <= ?",
+            (uid, now_iso),
+        ).fetchone()[0]
+        items = [
+            {
+                "id": r["id"],
+                "lesson_id": r["lesson_id"],
+                "lesson_title": r["lesson_title"],
+                "source_vi": r["source_vi"],
+                "original_translation": r["original_translation"],
+                "original_native_polish": r["original_native_polish"],
+                "original_errors": json.loads(r["original_errors_json"] or "[]"),
+                "stage": r["stage"],
+                "stage_days": _RETRANSLATION_INTERVALS.get(r["stage"], 21),
+                "due_at": r["due_at"],
+                "is_due": r["due_at"] <= now_iso,
+                "last_score": r["last_score"],
+                "completed": bool(r["completed"]),
+            }
+            for r in rows
+        ]
+        return {"due_count": due_count, "total_pending": total_pending, "items": items}
+    finally:
+        conn.close()
+
+
+@app.post("/api/retranslation/{item_id}/submit")
+async def submit_retranslation(
+    item_id: int,
+    payload: RetranslationSubmitRequest,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    if not payload.user_translation.strip():
+        raise HTTPException(status_code=400, detail="Vui lòng nhập bản dịch lại trước khi nộp.")
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM retranslation_queue WHERE id = ? AND user_id = ?",
+            (item_id, uid),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy câu thử thách dịch lại.")
+        config = _get_settings_dict(conn, uid)
+        old_errors = json.loads(row["original_errors_json"] or "[]")
+        eval_res = await evaluate_retranslation(
+            source_vi=row["source_vi"],
+            new_translation=payload.user_translation.strip(),
+            original_translation=row["original_translation"],
+            original_native_polish=row["original_native_polish"],
+            original_errors=old_errors,
+            config=config,
+        )
+        avg = (eval_res["accuracy_score"] + eval_res["fluency_score"]) / 2
+        passed = bool(eval_res.get("improved")) or avg >= 75
+        now_dt = datetime.now(timezone.utc)
+        now_iso = now_dt.isoformat()
+        curr_stage = int(row["stage"] or 0)
+        if passed:
+            new_stage = curr_stage + 1
+            if new_stage >= 3:
+                completed = 1
+                next_due_at = ""
+            else:
+                completed = 0
+                next_due_at = (now_dt + timedelta(days=_RETRANSLATION_INTERVALS[new_stage])).isoformat()
+        else:
+            new_stage = curr_stage
+            completed = 0
+            next_due_at = (now_dt + timedelta(days=2)).isoformat()
+
+        conn.execute(
+            """
+            UPDATE retranslation_queue
+            SET stage = ?, due_at = ?, last_score = ?, last_attempt_text = ?, completed = ?, updated_at = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (
+                new_stage,
+                next_due_at or now_iso,
+                int(round(avg)),
+                payload.user_translation.strip(),
+                completed,
+                now_iso,
+                item_id,
+                uid,
+            ),
+        )
+        _record_study_day(conn, user_id=uid)
+        conn.commit()
+        return {
+            **eval_res,
+            "passed": passed,
+            "original_translation": row["original_translation"],
+            "original_native_polish": row["original_native_polish"],
+            "new_translation": payload.user_translation.strip(),
+            "previous_stage": curr_stage,
+            "new_stage": new_stage,
+            "next_due_at": next_due_at or None,
+            "completed": bool(completed),
         }
     finally:
         conn.close()

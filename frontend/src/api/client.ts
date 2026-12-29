@@ -240,7 +240,16 @@ export const api = {
       body: JSON.stringify({ user_translation, target_sentence: target_sentence || null }),
     }),
 
-  reviseRound2: (lessonId: number, user_translation: string, target_sentence?: string) =>
+  reviseRound2: (
+    lessonId: number,
+    user_translation: string,
+    target_sentence?: string,
+    options?: {
+      revealed_hints_count?: number;
+      total_hints_count?: number;
+      scaffolding_level?: string;
+    }
+  ) =>
     request<{
       remaining_errors: MqmError[];
       score: ScoreSummary;
@@ -248,11 +257,21 @@ export const api = {
       reference_translation: string;
       anki_cards: Array<{ front_vi: string; back_en: string; note: string }>;
       saved_cards: Flashcard[];
+      attempt_id?: number;
+      independence_score?: number;
+      revealed_hints_count?: number;
+      enqueued_retranslation?: boolean;
       model_used?: string;
       used_fallback?: boolean;
     }>(`/lessons/${lessonId}/revise`, {
       method: "POST",
-      body: JSON.stringify({ user_translation, target_sentence: target_sentence || null }),
+      body: JSON.stringify({
+        user_translation,
+        target_sentence: target_sentence || null,
+        revealed_hints_count: options?.revealed_hints_count ?? 0,
+        total_hints_count: options?.total_hints_count ?? 0,
+        scaffolding_level: options?.scaffolding_level ?? "full",
+      }),
     }),
 
   listFlashcards: () => request<Flashcard[]>("/flashcards"),
@@ -339,4 +358,56 @@ export const api = {
     request<{ deleted: boolean }>(`/speaking/sessions/${encodeURIComponent(sessionId)}`, {
       method: "DELETE",
     }),
+
+  // Group 1: Known Vocab, Micro-Reflection, Error Patterns, Drills, Delayed Re-translation
+  getKnownVocab: () =>
+    request<import("../types").KnownVocabItem[]>("/known-vocab"),
+  addKnownVocab: (term_en: string, vi_phrase = "") =>
+    request<import("../types").KnownVocabItem>("/known-vocab", {
+      method: "POST",
+      body: JSON.stringify({ term_en, vi_phrase }),
+    }),
+  deleteKnownVocab: (id: number) =>
+    request<{ deleted: boolean }>(`/known-vocab/${id}`, { method: "DELETE" }),
+
+  getLessonReflections: (lessonId: number) =>
+    request<import("../types").LessonReflection[]>(`/lessons/${lessonId}/reflections`),
+  createReflection: (
+    lessonId: number,
+    payload: { attempt_id?: number | null; selected_errors: string[]; note: string }
+  ) =>
+    request<import("../types").LessonReflection>(`/lessons/${lessonId}/reflections`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  analyzeErrorPatterns: () =>
+    request<import("../types").ErrorPatternReport>("/analytics/error-patterns", {
+      method: "POST",
+    }),
+  generateDrill: (payload?: { pattern_ids?: string[]; count?: number }) =>
+    request<import("../types").DrillGenerateResponse>("/drills/generate", {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
+  gradeDrill: (
+    items: Array<{ vi_sentence: string; user_translation: string; target_pattern?: string }>
+  ) =>
+    request<import("../types").DrillGradeResponse>("/drills/grade", {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    }),
+
+  getDueRetranslations: (includeUpcoming = false) =>
+    request<import("../types").RetranslationDueResponse>(
+      `/retranslation/due${includeUpcoming ? "?include_upcoming=true" : ""}`
+    ),
+  submitRetranslation: (itemId: number, user_translation: string) =>
+    request<import("../types").RetranslationSubmitResponse>(
+      `/retranslation/${itemId}/submit`,
+      {
+        method: "POST",
+        body: JSON.stringify({ user_translation }),
+      }
+    ),
 };

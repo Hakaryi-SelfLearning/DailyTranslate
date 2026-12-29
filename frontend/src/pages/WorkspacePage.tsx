@@ -3,8 +3,20 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { api, resolveApiUrl } from "../api/client";
 import { AiGradingAnimation } from "../components/AiGradingAnimation";
 import { FocusTimer } from "../components/FocusTimer";
+import { MicroReflectionCard } from "../components/MicroReflectionCard";
+import { RetranslationModal } from "../components/RetranslationModal";
 import { SolutionVocabText } from "../components/SolutionVocabText";
-import type { Flashcard, Lesson, MqmError, ScoreSummary, StreakInfo } from "../types";
+import { WordDiffBox } from "../components/WordDiffBox";
+import type {
+  AdaptiveScaffoldingInfo,
+  Flashcard,
+  KnownVocabItem,
+  Lesson,
+  MqmError,
+  RetranslationItem,
+  ScoreSummary,
+  StreakInfo,
+} from "../types";
 import { handleGlowPointerMove, spawnNeonRipple } from "../utils/interactiveEffects";
 import { alignSentenceByIndex } from "../utils/sentenceAlign";
 import { isTtsSupported, speakText, stopSpeaking } from "../utils/tts";
@@ -80,6 +92,25 @@ export function WorkspacePage({
   const [savedFlashcards, setSavedFlashcards] = useState<Flashcard[]>([]);
   const [rightPaneTab, setRightPaneTab] = useState<"editor" | "history">("editor");
 
+  // Group 1: Adaptive Scaffolding, Progressive Reveal, Known Vocab
+  const [knownVocab, setKnownVocab] = useState<KnownVocabItem[]>([]);
+  const [showHiddenKnown, setShowHiddenKnown] = useState(false);
+  const [revealedHintKeys, setRevealedHintKeys] = useState<Record<string, boolean>>({});
+  const [adaptiveInfo, setAdaptiveInfo] = useState<AdaptiveScaffoldingInfo | null>(null);
+  const [fadeBannerDismissed, setFadeBannerDismissed] = useState(false);
+
+  // Group 1: Delayed Re-translation (3 / 7 / 21 days)
+  const [dueRetranslations, setDueRetranslations] = useState<RetranslationItem[]>([]);
+  const [retranslationModalOpen, setRetranslationModalOpen] = useState(false);
+
+  // Group 1: Optional Round 1 Diagnose (D2R)
+  const [diagnosing, setDiagnosing] = useState(false);
+  const [round1Result, setRound1Result] = useState<{
+    user_translation: string;
+    errors: MqmError[];
+    encouragement: string;
+  } | null>(null);
+
   // Evaluation Result
   const [round2Result, setRound2Result] = useState<{
     remaining_errors: MqmError[];
@@ -87,6 +118,10 @@ export function WorkspacePage({
     native_polish: string;
     reference_translation: string;
     saved_cards: Flashcard[];
+    user_translation?: string;
+    attempt_id?: number;
+    independence_score?: number;
+    enqueued_retranslation?: boolean;
     fromParagraph?: boolean;
     alignmentExact?: boolean;
   } | null>(null);
@@ -120,7 +155,28 @@ export function WorkspacePage({
     setErrorMsg(null);
     setSyncMessage(null);
     setSavedHintKeys({});
+    setRevealedHintKeys({});
+    setRound1Result(null);
   }, [lesson?.id]);
+
+  const refreshRetranslations = () => {
+    api
+      .getDueRetranslations(false)
+      .then((res) => setDueRetranslations(res.items || []))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    api
+      .getKnownVocab()
+      .then(setKnownVocab)
+      .catch(() => {});
+    api
+      .getAnalytics()
+      .then((res) => setAdaptiveInfo(res.adaptive_scaffolding ?? null))
+      .catch(() => {});
+    refreshRetranslations();
+  }, []);
 
   useEffect(() => {
     if (!lesson || lesson.cover_url) return;
@@ -196,7 +252,18 @@ export function WorkspacePage({
         : `dt_draft_${lesson.id}`;
     const savedLocal = localStorage.getItem(storageKey);
     const latestMatch = matchingAttempts[matchingAttempts.length - 1];
+    const r1 = [...matchingAttempts].reverse().find((a) => a.round === 1);
     const r2 = [...matchingAttempts].reverse().find((a) => a.round === 2);
+
+    setRound1Result(
+      r1
+        ? {
+            user_translation: r1.user_translation || "",
+            errors: r1.mqm_errors || [],
+            encouragement: r1.score_summary?.encouragement || "",
+          }
+        : null
+    );
 
     if (r2 || focusMode === "paragraph") {
       setDraftText(savedLocal ?? latestMatch?.user_translation ?? "");
@@ -208,6 +275,9 @@ export function WorkspacePage({
               native_polish: r2.native_polish || "",
               reference_translation: r2.reference_translation || "",
               saved_cards: [],
+              user_translation: r2.user_translation || "",
+              attempt_id: r2.id,
+              independence_score: r2.independence_score ?? 100,
               fromParagraph: false,
             }
           : null
@@ -257,6 +327,9 @@ export function WorkspacePage({
       native_polish: alignedPolish.sentence,
       reference_translation: alignedRef.sentence,
       saved_cards: [],
+      user_translation: alignedUser.sentence,
+      attempt_id: paragraphR2.id,
+      independence_score: paragraphR2.independence_score ?? 100,
       fromParagraph: true,
       alignmentExact:
         (!paragraphR2.native_polish || alignedPolish.isExactMatch) &&
@@ -309,19 +382,105 @@ export function WorkspacePage({
           ? "Đang tạo bản sửa tự nhiên và trích xuất thẻ từ vựng..."
           : "Đang hoàn tất kết quả chấm bài (tối đa 30 giây)...";
 
+  const knownVocabSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const kv of knownVocab) {
+      if (kv.term_en) s.add(kv.term_en.trim().toLowerCase());
+    }
+    return s;
+  }, [knownVocab]);
+
+  const { visibleVocabHints, hiddenKnownCount } = useMemo(() => {
+    if (!lesson) return { visibleVocabHints: [], hiddenKnownCount: 0 };
+    const entries = lesson.vocab_hints.map((vh, origIdx) => {
+      const enLower = (vh.en_suggestion || "").trim().toLowerCase();
+      const parts = enLower
+        .split("/")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const isKnown =
+        knownVocabSet.has(enLower) || (parts.length > 0 && parts.every((p) => knownVocabSet.has(p)));
+      return { vh, origIdx, isKnown };
+    });
+    const hiddenCount = entries.filter((e) => e.isKnown).length;
+    const filtered = showHiddenKnown ? entries : entries.filter((e) => !e.isKnown);
+    return { visibleVocabHints: filtered, hiddenKnownCount: hiddenCount };
+  }, [lesson, knownVocabSet, showHiddenKnown]);
+
+  const totalHintsCount = useMemo(() => {
+    if (!lesson) return 0;
+    return visibleVocabHints.length + lesson.grammar_hints.length;
+  }, [lesson, visibleVocabHints.length]);
+
+  const revealedCount = useMemo(() => {
+    return Object.values(revealedHintKeys).filter(Boolean).length;
+  }, [revealedHintKeys]);
+
+  const predictedIndependence = useMemo(() => {
+    if (scaffoldingLevel === "hidden") return 100;
+    if (totalHintsCount <= 0) return 100;
+    return Math.max(20, Math.round(100 - (Math.min(revealedCount, totalHintsCount) / totalHintsCount) * 70));
+  }, [scaffoldingLevel, totalHintsCount, revealedCount]);
+
+  const handleMarkKnown = async (termEn: string, viPhrase: string) => {
+    try {
+      const added = await api.addKnownVocab(termEn, viPhrase);
+      setKnownVocab((prev) =>
+        prev.some((x) => x.id === added.id) ? prev : [added, ...prev]
+      );
+      showToast(`Đã đánh dấu “${termEn}” là đã biết — sẽ tự ẩn ở các bài sau.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Không thể đánh dấu từ đã biết.");
+    }
+  };
+
+  const handleRevealHint = (key: string) => {
+    setRevealedHintKeys((prev) => ({ ...prev, [key]: true }));
+  };
+
+  const handleRound1Diagnose = async () => {
+    if (!lesson || !draftText.trim()) return;
+    setDiagnosing(true);
+    setErrorMsg(null);
+    const targetSentence = focusMode === "sentence" ? sentences[activeSentenceIdx] : undefined;
+    try {
+      const res = await api.diagnoseRound1(lesson.id, draftText, targetSentence);
+      setRound1Result({
+        user_translation: draftText,
+        errors: res.errors || [],
+        encouragement: res.encouragement || "",
+      });
+      await onRefreshLessons();
+      await onRefreshStreak();
+      showToast("Đã chẩn đoán nháp Lượt 1! Hãy tự sửa lỗi rồi nộp Lượt 2.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Không thể chẩn đoán bản nháp lúc này.");
+    } finally {
+      setDiagnosing(false);
+    }
+  };
+
   const handleRound2Submit = async () => {
     if (!lesson || !draftText.trim()) return;
     setSubmitting(true);
     setErrorMsg(null);
     const targetSentence = focusMode === "sentence" ? sentences[activeSentenceIdx] : undefined;
     try {
-      const res = await api.reviseRound2(lesson.id, draftText, targetSentence);
+      const res = await api.reviseRound2(lesson.id, draftText, targetSentence, {
+        revealed_hints_count: revealedCount,
+        total_hints_count: totalHintsCount,
+        scaffolding_level: scaffoldingLevel,
+      });
       setRound2Result({
         remaining_errors: res.remaining_errors,
         score: res.score,
         native_polish: res.native_polish || "",
         reference_translation: res.reference_translation || "",
         saved_cards: res.saved_cards ?? [],
+        user_translation: draftText,
+        attempt_id: res.attempt_id,
+        independence_score: res.independence_score ?? predictedIndependence,
+        enqueued_retranslation: Boolean(res.enqueued_retranslation),
       });
       if (res.saved_cards?.length) {
         setSavedFlashcards((prev) => {
@@ -332,7 +491,14 @@ export function WorkspacePage({
       }
       await onRefreshLessons();
       await onRefreshStreak();
-      if (res.used_fallback) {
+      api
+        .getAnalytics()
+        .then((a) => setAdaptiveInfo(a.adaptive_scaffolding ?? null))
+        .catch(() => {});
+      refreshRetranslations();
+      if (res.enqueued_retranslation) {
+        showToast("Đã chấm bài! Câu có lỗi nặng đã được hẹn dịch lại sau 3 ngày.");
+      } else if (res.used_fallback) {
         showToast(
           "Đã chấm bài xong (tự chuyển sang chế độ nhanh do model chính đang quá tải)."
         );
@@ -439,6 +605,38 @@ export function WorkspacePage({
 
   return (
     <div className="flex flex-col gap-gutter-lg">
+      {/* 0. Delayed Re-translation Banner (3 / 7 / 21 ngày) */}
+      {dueRetranslations.length > 0 && (
+        <section
+          role="region"
+          aria-label="Nhắc lịch dịch lại có độ trễ"
+          className="rounded-xl bg-light-secondary/10 dark:bg-dark-secondary/15 border border-light-secondary/35 dark:border-dark-secondary/40 px-gutter-md py-3 flex flex-wrap items-center justify-between gap-gutter-sm"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="material-symbols-outlined text-title-lg text-light-secondary dark:text-dark-secondary shrink-0"
+              aria-hidden="true"
+            >
+              history_edu
+            </span>
+            <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+              Bạn có <strong>{dueRetranslations.length} câu</strong> từng sai lỗi nặng đến hạn{" "}
+              <strong>dịch lại không gợi ý</strong> (mốc 3 / 7 / 21 ngày).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRetranslationModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary font-label text-label-sm shadow-sm shrink-0"
+          >
+            <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+              play_arrow
+            </span>
+            <span>Thử thách ngay</span>
+          </button>
+        </section>
+      )}
+
       {/* 1. Lesson Selector, Metadata & Focus Timer Bar */}
       <section
         onPointerMove={handleGlowPointerMove}
@@ -654,7 +852,7 @@ export function WorkspacePage({
           {/* 3. Scaffolding (Giàn giáo gợi ý) */}
           <section className="neon-glass-card rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
             <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary"
                   aria-hidden="true"
@@ -664,6 +862,12 @@ export function WorkspacePage({
                 <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
                   Giàn giáo gợi ý
                 </h2>
+                <span
+                  title="Điểm tự lực giảm dần mỗi khi bạn hé lộ một gợi ý tiếng Anh"
+                  className="px-2 py-0.5 rounded-full bg-light-primary/12 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary font-label text-label-sm tabular-nums"
+                >
+                  Tự lực: {predictedIndependence}%
+                </span>
               </div>
 
               <div className="inline-flex p-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
@@ -694,6 +898,44 @@ export function WorkspacePage({
                 ))}
               </div>
             </header>
+
+            {adaptiveInfo?.should_suggest_fade &&
+              scaffoldingLevel === "full" &&
+              !fadeBannerDismissed && (
+                <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-body text-label-sm text-light-on-surface dark:text-dark-on-surface">
+                    🌟 <strong>5 bài gần đây bạn đạt TB {adaptiveInfo.recent_avg_score}/100!</strong>{" "}
+                    Thử giảm giàn giáo xuống{" "}
+                    <strong>
+                      {adaptiveInfo.suggested_level === "hidden"
+                        ? "Ẩn (Thử thách)"
+                        : "Chỉ từ vựng"}
+                    </strong>{" "}
+                    để tăng phản xạ nhé.
+                  </p>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextLvl = adaptiveInfo.suggested_level ?? "vocab_only";
+                        setScaffoldingLevel(nextLvl);
+                        if (nextLvl === "vocab_only") setHintTab("vocab");
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-emerald-600 text-white font-label text-label-sm"
+                    >
+                      Chuyển ngay
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFadeBannerDismissed(true)}
+                      aria-label="Bỏ qua gợi ý giảm giàn giáo"
+                      className="px-1.5 py-1 rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm"
+                    >
+                      Để sau
+                    </button>
+                  </div>
+                </div>
+              )}
 
             <AnimatePresence mode="wait" initial={false}>
               {scaffoldingLevel === "hidden" ? (
@@ -727,140 +969,189 @@ export function WorkspacePage({
                   transition={reduced ? { duration: 0 } : { duration: 0.2 }}
                   className="flex flex-col gap-gutter-sm"
                 >
-                  <div className="flex items-center gap-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
-                    <button
-                      type="button"
-                      onClick={() => setHintTab("vocab")}
-                      className={`px-3 py-1.5 rounded-md font-label text-label-sm transition-colors ${
-                        activeHintTab === "vocab"
-                          ? "bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary"
-                          : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
-                      }`}
-                    >
-                      Từ vựng ({lesson.vocab_hints.length})
-                    </button>
-                    {scaffoldingLevel === "full" && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
+                    <div className="flex items-center gap-gutter-sm">
                       <button
                         type="button"
-                        onClick={() => setHintTab("grammar")}
+                        onClick={() => setHintTab("vocab")}
                         className={`px-3 py-1.5 rounded-md font-label text-label-sm transition-colors ${
-                          activeHintTab === "grammar"
+                          activeHintTab === "vocab"
                             ? "bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary"
                             : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
                         }`}
                       >
-                        Ngữ pháp ({lesson.grammar_hints.length})
+                        Từ vựng ({visibleVocabHints.length})
+                      </button>
+                      {scaffoldingLevel === "full" && (
+                        <button
+                          type="button"
+                          onClick={() => setHintTab("grammar")}
+                          className={`px-3 py-1.5 rounded-md font-label text-label-sm transition-colors ${
+                            activeHintTab === "grammar"
+                              ? "bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary"
+                              : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                          }`}
+                        >
+                          Ngữ pháp ({lesson.grammar_hints.length})
+                        </button>
+                      )}
+                    </div>
+                    {hiddenKnownCount > 0 && activeHintTab === "vocab" && (
+                      <button
+                        type="button"
+                        onClick={() => setShowHiddenKnown((v) => !v)}
+                        className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary underline decoration-dotted"
+                      >
+                        {showHiddenKnown
+                          ? "Ẩn lại từ đã biết"
+                          : `Đã ẩn ${hiddenKnownCount} từ đã biết`}
                       </button>
                     )}
                   </div>
 
                   {activeHintTab === "vocab" && (
                     <div className="flex flex-col gap-gutter-sm">
-                      {lesson.vocab_hints.map((vh, i) => {
-                        const saveKey = `vocab-${lesson.id}-${i}`;
-                        const isSavedInBank = savedFlashcards.some((c) => {
-                          const cardKey = c.back_en.trim().toLowerCase();
-                          return vh.en_suggestion
-                            .split("/")
-                            .some((part) => part.trim().toLowerCase() === cardKey);
-                        });
-                        const isSaved = Boolean(savedHintKeys[saveKey]) || isSavedInBank;
+                      {visibleVocabHints.length === 0 ? (
+                        <p className="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant italic py-2">
+                          Bạn đã đánh dấu biết hết các từ gợi ý của bài này!
+                        </p>
+                      ) : (
+                        visibleVocabHints.map(({ vh, origIdx: i }) => {
+                          const saveKey = `vocab-${lesson.id}-${i}`;
+                          const revealKey = `rev-vocab-${lesson.id}-${i}`;
+                          const isRevealed = Boolean(revealedHintKeys[revealKey]);
+                          const isSavedInBank = savedFlashcards.some((c) => {
+                            const cardKey = c.back_en.trim().toLowerCase();
+                            return vh.en_suggestion
+                              .split("/")
+                              .some((part) => part.trim().toLowerCase() === cardKey);
+                          });
+                          const isSaved = Boolean(savedHintKeys[saveKey]) || isSavedInBank;
 
-                        return (
-                          <article
-                            key={i}
-                            className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-2"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                                  {vh.vi_phrase}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm">
-                                  {vh.pos}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary font-label text-label-sm">
-                                  Mức {vh.cefr_sense}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={isSaved}
-                                onClick={() =>
-                                  handleQuickSaveHint(
-                                    saveKey,
-                                    vh.vi_phrase,
-                                    vh.en_suggestion,
-                                    vh.collocation_note,
-                                    vh.pos
-                                  )
-                                }
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-label text-label-sm shrink-0 transition-colors ${
-                                  isSaved
-                                    ? "bg-light-primary/15 dark:bg-dark-primary/15 border-light-primary/40 dark:border-dark-primary/40 text-light-primary dark:text-dark-primary"
-                                    : "bg-light-surface-container-lowest dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary hover:border-light-primary dark:hover:border-dark-primary"
-                                }`}
-                              >
-                                <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
-                                  {isSaved ? "bookmark_added" : "bookmark_add"}
-                                </span>
-                                <span>{isSaved ? "Đã lưu" : "Lưu thẻ"}</span>
-                              </button>
-                            </div>
-
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-mono text-mono-md text-light-primary dark:text-dark-primary">
-                                {vh.en_suggestion}
-                              </span>
-                              {ttsAvailable && (
-                                <button
-                                  type="button"
-                                  aria-label={`Nghe phát âm ${vh.en_suggestion}`}
-                                  onClick={() =>
-                                    speakText(vh.en_suggestion.split("/")[0], {
-                                      lang: ttsLang,
-                                      rate: ttsRate,
-                                    })
-                                  }
-                                  className="w-7 h-7 rounded-full flex items-center justify-center bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-primary dark:text-dark-primary hover:scale-105 transition-transform"
-                                >
-                                  <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
-                                    volume_up
+                          return (
+                            <article
+                              key={i}
+                              className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-headline text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                                    {vh.vi_phrase}
                                   </span>
-                                </button>
-                              )}
-                            </div>
-
-                            {vh.collocation_note && (
-                              <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                                <strong>Cách ghép từ tự nhiên:</strong> {vh.collocation_note}
-                              </p>
-                            )}
-
-                            {vh.example_en && (
-                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
-                                <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface italic">
-                                  “{vh.example_en}”
-                                </p>
-                                {ttsAvailable && (
+                                  <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm">
+                                    {vh.pos}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary font-label text-label-sm">
+                                    Mức {vh.cefr_sense}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
                                   <button
                                     type="button"
-                                    aria-label="Nghe câu ví dụ"
-                                    onClick={() =>
-                                      speakText(vh.example_en, { lang: ttsLang, rate: ttsRate })
-                                    }
-                                    className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-light-primary dark:text-dark-primary hover:bg-light-surface-container-lowest dark:hover:bg-dark-surface-container"
+                                    title="Đánh dấu đã biết (ẩn ở bài này & lọc ở bài mới)"
+                                    onClick={() => handleMarkKnown(vh.en_suggestion, vh.vi_phrase)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-emerald-600 hover:border-emerald-500/50 font-label text-label-sm transition-colors"
                                   >
-                                    <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
-                                      volume_up
+                                    <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                                      check_circle
                                     </span>
+                                    <span>Đã biết</span>
                                   </button>
-                                )}
+                                  <button
+                                    type="button"
+                                    disabled={isSaved}
+                                    onClick={() =>
+                                      handleQuickSaveHint(
+                                        saveKey,
+                                        vh.vi_phrase,
+                                        vh.en_suggestion,
+                                        vh.collocation_note,
+                                        vh.pos
+                                      )
+                                    }
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-label text-label-sm shrink-0 transition-colors ${
+                                      isSaved
+                                        ? "bg-light-primary/15 dark:bg-dark-primary/15 border-light-primary/40 dark:border-dark-primary/40 text-light-primary dark:text-dark-primary"
+                                        : "bg-light-surface-container-lowest dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary hover:border-light-primary dark:hover:border-dark-primary"
+                                    }`}
+                                  >
+                                    <span className="material-symbols-outlined text-label-sm" aria-hidden="true">
+                                      {isSaved ? "bookmark_added" : "bookmark_add"}
+                                    </span>
+                                    <span>{isSaved ? "Đã lưu" : "Lưu thẻ"}</span>
+                                  </button>
+                                </div>
                               </div>
-                            )}
-                          </article>
-                        );
-                      })}
+
+                              {!isRevealed ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRevealHint(revealKey)}
+                                  className="inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-md border border-dashed border-light-primary/45 dark:border-dark-primary/45 bg-light-surface-container-lowest/70 dark:bg-dark-surface-container/60 text-light-primary dark:text-dark-primary font-label text-label-sm hover:bg-light-primary/10 transition-colors"
+                                >
+                                  <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                                    visibility
+                                  </span>
+                                  <span>Hé lộ gợi ý tiếng Anh</span>
+                                </button>
+                              ) : (
+                                <>
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-mono text-mono-md text-light-primary dark:text-dark-primary">
+                                      {vh.en_suggestion}
+                                    </span>
+                                    {ttsAvailable && (
+                                      <button
+                                        type="button"
+                                        aria-label={`Nghe phát âm ${vh.en_suggestion}`}
+                                        onClick={() =>
+                                          speakText(vh.en_suggestion.split("/")[0], {
+                                            lang: ttsLang,
+                                            rate: ttsRate,
+                                          })
+                                        }
+                                        className="w-7 h-7 rounded-full flex items-center justify-center bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-primary dark:text-dark-primary hover:scale-105 transition-transform"
+                                      >
+                                        <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                                          volume_up
+                                        </span>
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {vh.collocation_note && (
+                                    <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                      <strong>Cách ghép từ tự nhiên:</strong> {vh.collocation_note}
+                                    </p>
+                                  )}
+
+                                  {vh.example_en && (
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                                      <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface italic">
+                                        “{vh.example_en}”
+                                      </p>
+                                      {ttsAvailable && (
+                                        <button
+                                          type="button"
+                                          aria-label="Nghe câu ví dụ"
+                                          onClick={() =>
+                                            speakText(vh.example_en, { lang: ttsLang, rate: ttsRate })
+                                          }
+                                          className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-light-primary dark:text-dark-primary hover:bg-light-surface-container-lowest dark:hover:bg-dark-surface-container"
+                                        >
+                                          <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                                            volume_up
+                                          </span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </article>
+                          );
+                        })
+                      )}
                     </div>
                   )}
 
@@ -868,6 +1159,8 @@ export function WorkspacePage({
                     <div className="flex flex-col gap-gutter-sm">
                       {lesson.grammar_hints.map((gh, i) => {
                         const saveKey = `gram-${lesson.id}-${i}`;
+                        const revealKey = `rev-gram-${lesson.id}-${i}`;
+                        const isRevealed = Boolean(revealedHintKeys[revealKey]);
                         const isSaved = Boolean(savedHintKeys[saveKey]);
                         return (
                           <article
@@ -904,12 +1197,27 @@ export function WorkspacePage({
                             <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
                               <strong>Câu kích hoạt:</strong> “{gh.vi_trigger_sentence}”
                             </p>
-                            <p className="font-mono text-mono-md text-light-primary dark:text-dark-primary bg-light-surface-container-lowest dark:bg-dark-surface-container p-2 rounded-sm">
-                              {gh.structure_frame}
-                            </p>
-                            <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
-                              <strong>Mẹo:</strong> {gh.usage_tip}
-                            </p>
+                            {!isRevealed ? (
+                              <button
+                                type="button"
+                                onClick={() => handleRevealHint(revealKey)}
+                                className="inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-md border border-dashed border-light-primary/45 dark:border-dark-primary/45 bg-light-surface-container-lowest/70 dark:bg-dark-surface-container/60 text-light-primary dark:text-dark-primary font-label text-label-sm hover:bg-light-primary/10 transition-colors"
+                              >
+                                <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+                                  visibility
+                                </span>
+                                <span>Hé lộ khung câu</span>
+                              </button>
+                            ) : (
+                              <>
+                                <p className="font-mono text-mono-md text-light-primary dark:text-dark-primary bg-light-surface-container-lowest dark:bg-dark-surface-container p-2 rounded-sm">
+                                  {gh.structure_frame}
+                                </p>
+                                <p className="font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+                                  <strong>Mẹo:</strong> {gh.usage_tip}
+                                </p>
+                              </>
+                            )}
                           </article>
                         );
                       })}
@@ -1269,6 +1577,18 @@ export function WorkspacePage({
 
                     <button
                       type="button"
+                      disabled={diagnosing || submitting || !draftText.trim()}
+                      onClick={handleRound1Diagnose}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-sm disabled:opacity-50 w-full sm:w-auto"
+                    >
+                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                        {diagnosing ? "hourglass_top" : "troubleshoot"}
+                      </span>
+                      <span>{diagnosing ? "Đang chẩn đoán..." : "Chẩn đoán nháp (Lượt 1)"}</span>
+                    </button>
+
+                    <button
+                      type="button"
                       disabled={submitting || !draftText.trim()}
                       onClick={(e) => {
                         spawnNeonRipple(e);
@@ -1338,6 +1658,36 @@ export function WorkspacePage({
                     <span>{errorMsg}</span>
                   </div>
                 )}
+
+                {/* Round 1 Diagnose Hints (no direct answer) */}
+                {round1Result && !round2Result && (
+                  <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-gutter-md flex flex-col gap-2">
+                    <div className="flex items-center gap-1.5 font-label text-label-lg text-amber-800 dark:text-amber-200">
+                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                        troubleshoot
+                      </span>
+                      <span>Gợi ý chẩn đoán Lượt 1 (tự sửa trước khi nộp Lượt 2)</span>
+                    </div>
+                    {round1Result.encouragement && (
+                      <p className="font-body text-label-sm text-light-on-surface dark:text-dark-on-surface">
+                        {round1Result.encouragement}
+                      </p>
+                    )}
+                    <div className="flex flex-col gap-1.5">
+                      {round1Result.errors.map((err, i) => (
+                        <div
+                          key={i}
+                          className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-2.5 font-body text-label-sm text-light-on-surface dark:text-dark-on-surface"
+                        >
+                          <strong className="text-amber-700 dark:text-amber-300">
+                            “{err.span_error}”
+                          </strong>{" "}
+                          — {err.hint_to_fix}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -1373,6 +1723,9 @@ export function WorkspacePage({
                     <span className="px-3 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-tertiary dark:text-dark-tertiary">
                       Tự nhiên: {round2Result.score.fluency_score ?? 85}/100
                     </span>
+                    <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                      Tự lực: {round2Result.independence_score ?? predictedIndependence}/100
+                    </span>
                     <span className="px-3 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       {round2Result.score.major_count ?? 0} lỗi nặng ·{" "}
                       {round2Result.score.minor_count ?? 0} lỗi nhẹ
@@ -1398,6 +1751,15 @@ export function WorkspacePage({
                   <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     <strong>Nhận xét:</strong> {round2Result.score.summary}
                   </p>
+                )}
+
+                {/* Word-level Diff (2 tabs) */}
+                {(round2Result.native_polish || round1Result?.user_translation) && (
+                  <WordDiffBox
+                    round1Text={round1Result?.user_translation}
+                    round2Text={round2Result.user_translation || draftText}
+                    nativePolishText={round2Result.native_polish || round2Result.reference_translation}
+                  />
                 )}
 
                 {/* Polished + Model Comparison Grid */}
@@ -1607,11 +1969,34 @@ export function WorkspacePage({
                     </span>
                   </p>
                 )}
+
+                {/* Optional 30s Micro-Reflection */}
+                <MicroReflectionCard
+                  lessonId={lesson.id}
+                  attemptId={round2Result.attempt_id ?? null}
+                  errors={[
+                    ...(round2Result.remaining_errors || []),
+                    ...(round1Result?.errors || []),
+                  ]}
+                  onSaved={showToast}
+                />
               </motion.section>
             )}
           </AnimatePresence>
         </div>
       </div>
+
+      {/* Delayed Re-translation Modal */}
+      {retranslationModalOpen && (
+        <RetranslationModal
+          items={dueRetranslations}
+          onClose={() => setRetranslationModalOpen(false)}
+          onUpdated={async () => {
+            refreshRetranslations();
+            await onRefreshStreak();
+          }}
+        />
+      )}
 
       {/* Subtle Toast Feedback */}
       {toastMsg && (

@@ -199,8 +199,66 @@ def init_db(db_path: str | None = None) -> None:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS known_vocab (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL DEFAULT '',
+                term_en TEXT NOT NULL,
+                vi_phrase TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                UNIQUE(user_id, term_en)
+            );
+            CREATE TABLE IF NOT EXISTS lesson_reflections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL DEFAULT '',
+                lesson_id INTEGER NOT NULL,
+                attempt_id INTEGER,
+                selected_errors_json TEXT NOT NULL DEFAULT '[]',
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS error_pattern_cache (
+                user_id TEXT PRIMARY KEY,
+                patterns_json TEXT NOT NULL DEFAULT '[]',
+                summary_vi TEXT NOT NULL DEFAULT '',
+                analyzed_error_count INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS retranslation_queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL DEFAULT '',
+                lesson_id INTEGER NOT NULL,
+                lesson_title TEXT NOT NULL DEFAULT '',
+                source_vi TEXT NOT NULL,
+                original_translation TEXT NOT NULL DEFAULT '',
+                original_native_polish TEXT NOT NULL DEFAULT '',
+                original_errors_json TEXT NOT NULL DEFAULT '[]',
+                stage INTEGER NOT NULL DEFAULT 0,
+                due_at TEXT NOT NULL,
+                last_score INTEGER,
+                last_attempt_text TEXT NOT NULL DEFAULT '',
+                completed INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(user_id, lesson_id, source_vi)
+            );
             """
         )
+        attempt_cols = {
+            r["name"] for r in conn.execute("PRAGMA table_info(attempts)").fetchall()
+        }
+        if "independence_score" not in attempt_cols:
+            try:
+                conn.execute("ALTER TABLE attempts ADD COLUMN independence_score INTEGER DEFAULT 100")
+            except sqlite3.OperationalError:
+                pass
+        if "revealed_hints_count" not in attempt_cols:
+            try:
+                conn.execute(
+                    "ALTER TABLE attempts ADD COLUMN revealed_hints_count INTEGER NOT NULL DEFAULT 0"
+                )
+            except sqlite3.OperationalError:
+                pass
         spk_cols = {
             r["name"] for r in conn.execute("PRAGMA table_info(speaking_sessions)").fetchall()
         }

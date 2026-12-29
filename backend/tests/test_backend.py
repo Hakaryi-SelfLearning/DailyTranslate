@@ -693,6 +693,183 @@ def test_speaking_session_supports_custom_eval_interval_5(monkeypatch):
                 conn.close()
 
 
+def test_group1_known_vocab_scaffolding_filter(tmp_path, monkeypatch):
+    import asyncio
+    from main import app
+    from database import get_connection, init_db
+    from services.llm_service import generate_scaffolding
+
+    db_file = str(tmp_path / "group1_kv.db")
+    init_db(db_file)
+    monkeypatch.setattr("database.DB_PATH", db_file)
+
+    client = TestClient(app)
+    add_res = client.post(
+        "/api/known-vocab",
+        json={"term_en": "daily rhythm / everyday routine", "vi_phrase": "nhịp sống hằng ngày"},
+    )
+    assert add_res.status_code == 200
+    kv_id = add_res.json()["id"]
+
+    listed = client.get("/api/known-vocab")
+    assert listed.status_code == 200
+    assert any(item["term_en"] == "daily rhythm / everyday routine" for item in listed.json())
+
+    # Scaffolding offline mode filters out known terms
+    scaffold = asyncio.run(
+        generate_scaffolding(
+            "Mỗi ngày tôi đều dành thời gian cho nhịp sống hằng ngày.",
+            {"api_key": ""},
+            known_terms=["daily rhythm / everyday routine"],
+        )
+    )
+    en_suggestions = [h["en_suggestion"].lower() for h in scaffold["vocab_hints"]]
+    assert "daily rhythm / everyday routine" not in en_suggestions
+
+    del_res = client.delete(f"/api/known-vocab/{kv_id}")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+
+
+def test_group1_independence_reflections_error_map_drills_retranslation(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from main import app
+    from database import get_connection, init_db, seed_sample_data
+
+    db_file = str(tmp_path / "group1_full.db")
+    init_db(db_file)
+    seed_sample_data(db_file)
+    monkeypatch.setattr("database.DB_PATH", db_file)
+
+    client = TestClient(app)
+    lessons = client.get("/api/lessons").json()
+    assert len(lessons) >= 1
+    lesson_id = lessons[0]["id"]
+
+    # Round 1 diagnose (offline) triggers Major error because draft is very short
+    r1 = client.post(
+        f"/api/lessons/{lesson_id}/diagnose",
+        json={"user_translation": "Short draft.", "target_sentence": "Hôm nay trời rất đẹp."},
+    )
+    assert r1.status_code == 200
+    assert len(r1.json()["errors"]) >= 1
+
+    # Round 2 revise saves independence_score & revealed_hints_count
+    r2 = client.post(
+        f"/api/lessons/{lesson_id}/revise",
+        json={
+            "user_translation": "Today the weather is really nice and peaceful.",
+            "target_sentence": "Hôm nay trời rất đẹp.",
+            "revealed_hints_count": 2,
+            "total_hints_count": 4,
+            "scaffolding_level": "full",
+        },
+    )
+    assert r2.status_code == 200
+    r2_data = r2.json()
+    assert r2_data["independence_score"] == 65  # 100 - (2/4)*70
+    assert r2_data["revealed_hints_count"] == 2
+    assert isinstance(r2_data["attempt_id"], int)
+
+    # Micro-Reflection save & verify in /api/analytics
+    refl = client.post(
+        f"/api/lessons/{lesson_id}/reflections",
+        json={
+            "attempt_id": r2_data["attempt_id"],
+            "selected_errors": ["Giới từ & mạo từ (a/an/the)"],
+            "note": "Lần sau chú ý mạo từ trước danh từ đếm được.",
+        },
+    )
+    assert refl.status_code == 200
+    refl_list = client.get(f"/api/lessons/{lesson_id}/reflections")
+    assert refl_list.status_code == 200
+    assert len(refl_list.json()) == 1
+
+    # Error pattern analysis & caching
+    ep = client.post("/api/analytics/error-patterns")
+    assert ep.status_code == 200
+    ep_data = ep.json()
+    assert len(ep_data["patterns"]) >= 1
+
+    analytics = client.get("/api/analytics").json()
+    assert analytics["cached_error_patterns"] is not None
+    assert len(analytics["recent_reflections"]) == 1
+    assert analytics["adaptive_scaffolding"]["avg_independence"] == 65
+
+    # Targeted drill generate & grade
+    drill = client.post("/api/drills/generate", json={"count": 4})
+    assert drill.status_code == 200
+    items = drill.json()["items"]
+    assert len(items) == 4
+
+    graded = client.post(
+        "/api/drills/grade",
+        json={
+            "items": [
+                {
+                    "vi_sentence": it["vi_sentence"],
+                    "user_translation": "This morning I woke up early to walk through the quiet park.",
+                    "target_pattern": it["target_pattern"],
+                }
+                for it in items
+            ]
+        },
+    )
+    assert graded.status_code == 200
+    assert len(graded.json()["results"]) == 4
+    assert 0 <= graded.json()["overall_score"] <= 100
+
+    # Delayed re-translation queue lifecycle: 0 -> 1 -> 2 -> completed
+    conn = get_connection(db_file)
+    try:
+        past_iso = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """
+            INSERT INTO retranslation_queue (
+                user_id, lesson_id, lesson_title, source_vi,
+                original_translation, original_native_polish, original_errors_json,
+                stage, due_at, completed, created_at, updated_at
+            ) VALUES ('', ?, 'Bài Test', 'Tôi muốn dành thời gian cho gia đình.', 'I want give time family.', 'I want to set aside time for my family.', '[]', 0, ?, 0, ?, ?)
+            """,
+            (lesson_id, past_iso, now_iso, now_iso),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    due = client.get("/api/retranslation/due").json()
+    assert due["due_count"] == 1
+    rt_id = due["items"][0]["id"]
+
+    # Stage 0 -> 1
+    s1 = client.post(
+        f"/api/retranslation/{rt_id}/submit",
+        json={"user_translation": "I want to set aside time for my family."},
+    ).json()
+    assert s1["passed"] is True
+    assert s1["new_stage"] == 1
+    assert s1["completed"] is False
+
+    # Stage 1 -> 2
+    s2 = client.post(
+        f"/api/retranslation/{rt_id}/submit",
+        json={"user_translation": "I want to carve out time for my family."},
+    ).json()
+    assert s2["new_stage"] == 2
+    assert s2["completed"] is False
+
+    # Stage 2 -> completed
+    s3 = client.post(
+        f"/api/retranslation/{rt_id}/submit",
+        json={"user_translation": "I want to set aside quality time for my family."},
+    ).json()
+    assert s3["new_stage"] == 3
+    assert s3["completed"] is True
+    assert s3["next_due_at"] is None
+
+
+
 
 
 

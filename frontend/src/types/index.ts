@@ -44,6 +44,8 @@ export interface Attempt {
   native_polish?: string;
   reference_translation?: string;
   target_sentence?: string;
+  independence_score?: number;
+  revealed_hints_count?: number;
   created_at: string;
 }
 
@@ -155,6 +157,119 @@ export interface StreakInfo {
   studied_dates: string[];
 }
 
+export interface KnownVocabItem {
+  id: number;
+  term_en: string;
+  vi_phrase: string;
+  created_at: string;
+}
+
+export interface LessonReflection {
+  id: number;
+  lesson_id: number;
+  lesson_title?: string;
+  attempt_id: number | null;
+  selected_errors: string[];
+  note: string;
+  created_at: string;
+}
+
+export interface ErrorPattern {
+  id: string;
+  title_vi: string;
+  category: "Accuracy" | "Fluency/Style" | string;
+  severity: "Major" | "Minor" | string;
+  count: number;
+  explanation_vi: string;
+  fix_rule_vi: string;
+  examples: string[];
+}
+
+export interface ErrorPatternReport {
+  summary_vi: string;
+  patterns: ErrorPattern[];
+  analyzed_error_count: number;
+  updated_at: string;
+  offline?: boolean;
+}
+
+export interface DrillItem {
+  id: number;
+  vi_sentence: string;
+  target_pattern: string;
+  hint_vi: string;
+}
+
+export interface DrillGenerateResponse {
+  focus_patterns: string[];
+  items: DrillItem[];
+  offline?: boolean;
+}
+
+export interface DrillGradeResult {
+  vi_sentence: string;
+  user_translation: string;
+  passed: boolean;
+  score: number;
+  better_version: string;
+  feedback_vi: string;
+}
+
+export interface DrillGradeResponse {
+  overall_score: number;
+  summary_vi: string;
+  results: DrillGradeResult[];
+  offline?: boolean;
+}
+
+export interface RetranslationItem {
+  id: number;
+  lesson_id: number;
+  lesson_title: string;
+  source_vi: string;
+  original_translation: string;
+  original_native_polish: string;
+  original_errors: MqmError[];
+  stage: number;
+  stage_days: number;
+  due_at: string;
+  is_due: boolean;
+  last_score: number | null;
+  completed: boolean;
+}
+
+export interface RetranslationDueResponse {
+  due_count: number;
+  total_pending: number;
+  items: RetranslationItem[];
+}
+
+export interface RetranslationSubmitResponse {
+  accuracy_score: number;
+  fluency_score: number;
+  improved: boolean;
+  passed: boolean;
+  fixed_old_errors_vi: string;
+  remaining_feedback_vi: string;
+  native_polish: string;
+  original_translation: string;
+  original_native_polish: string;
+  new_translation: string;
+  previous_stage: number;
+  new_stage: number;
+  next_due_at: string | null;
+  completed: boolean;
+  offline?: boolean;
+}
+
+export interface AdaptiveScaffoldingInfo {
+  recent_avg_score: number;
+  recent_lessons_count: number;
+  should_suggest_fade: boolean;
+  suggested_level: "vocab_only" | "hidden" | null;
+  avg_independence: number;
+}
+
 export interface AnalyticsData {
   completed_lessons: number;
   total_lessons: number;
@@ -178,6 +293,9 @@ export interface AnalyticsData {
     created_at: string;
   }>;
   recent_errors: Array<MqmError & { lesson_title: string }>;
+  adaptive_scaffolding?: AdaptiveScaffoldingInfo;
+  recent_reflections?: LessonReflection[];
+  cached_error_patterns?: ErrorPatternReport | null;
 }
 
 export interface TranslateVocabItem {

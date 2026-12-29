@@ -447,21 +447,58 @@ def _offline_evaluate_round_2(
     }
 
 
-async def generate_scaffolding(vi_text: str, config: dict[str, str]) -> dict[str, Any]:
+def _filter_known_vocab_hints(
+    vocab_hints: list[dict[str, Any]], known_terms: list[str] | None
+) -> list[dict[str, Any]]:
+    if not known_terms or not isinstance(vocab_hints, list):
+        return vocab_hints if isinstance(vocab_hints, list) else []
+    known_norm = {t.strip().lower() for t in known_terms if t and t.strip()}
+    if not known_norm:
+        return vocab_hints
+    filtered: list[dict[str, Any]] = []
+    for hint in vocab_hints:
+        if not isinstance(hint, dict):
+            continue
+        raw_en = str(hint.get("en_suggestion") or "").strip().lower()
+        if raw_en in known_norm:
+            continue
+        # Also drop when every slash-separated variant is marked known
+        parts = [p.strip().lower() for p in raw_en.split("/") if p.strip()]
+        if parts and all(p in known_norm for p in parts):
+            continue
+        filtered.append(hint)
+    return filtered
+
+
+async def generate_scaffolding(
+    vi_text: str, config: dict[str, str], known_terms: list[str] | None = None
+) -> dict[str, Any]:
     api_key = config.get("api_key", "").strip()
     if not api_key:
-        return _offline_scaffolding(vi_text)
+        data = _offline_scaffolding(vi_text)
+        data["vocab_hints"] = _filter_known_vocab_hints(data.get("vocab_hints", []), known_terms)
+        return data
     provider = config.get("provider", "gemini")
     model = config.get("step1_model", "gemini-3.5-flash-lite")
+    prompt = f"Vietnamese passage:\n\n{vi_text}"
+    if known_terms:
+        trimmed = [t.strip() for t in known_terms if t and t.strip()][:80]
+        if trimmed:
+            prompt += (
+                "\n\nKnown vocabulary to EXCLUDE from vocab_hints "
+                "(do NOT suggest these words/phrases because the learner already knows them):\n"
+                + ", ".join(trimmed)
+            )
     data = await _call_llm_json(
         provider,
         model,
         api_key,
         SCAFFOLD_SYSTEM_PROMPT,
-        f"Vietnamese passage:\n\n{vi_text}",
+        prompt,
     )
     # Enforce no hidden_reference
     data.pop("hidden_reference", None)
+    data["vocab_hints"] = _filter_known_vocab_hints(data.get("vocab_hints", []), known_terms)
     return data
 
 
@@ -989,3 +1026,424 @@ async def evaluate_speaking_batch(
         "key_phrases": phrases[:5] if isinstance(phrases, list) else [],
         "offline": False,
     }
+
+
+ERROR_PATTERNS_SYSTEM_PROMPT = """You are an expert Vietnamese-to-English translation coach analyzing a learner's recurring MQM error log.
+Cluster the provided MQM errors into 3 to 5 distinct "fossilized error patterns" that the learner repeats most often.
+
+Return valid JSON only with EXACTLY this structure:
+{
+  "summary_vi": string (1-2 concise Vietnamese sentences summarizing the learner's biggest blind spots),
+  "patterns": [
+    {
+      "id": string (short snake_case slug, e.g. "articles_missing", "literal_translation", "preposition_choice", "tense_consistency"),
+      "title_vi": string (concise Vietnamese pattern title),
+      "category": "Accuracy" | "Fluency/Style",
+      "severity": "Major" | "Minor",
+      "count": integer (estimated number of errors belonging to this cluster, >= 1),
+      "explanation_vi": string (brief Vietnamese explanation of why Vietnamese learners commonly make this mistake),
+      "fix_rule_vi": string (one memorable action rule in Vietnamese to fix it),
+      "examples": array of 1 to 3 short strings taken from the input span_error values
+    }
+  ]
+}"""
+
+
+TARGETED_DRILL_SYSTEM_PROMPT = """You are an expert Vietnamese-to-English translation drill designer.
+Given 1 to 2 recurring error patterns of a Vietnamese learner, generate short, natural, everyday Vietnamese sentences (15-30 words each) specifically crafted to test and fix those exact weaknesses.
+
+Return valid JSON only with EXACTLY this structure:
+{
+  "focus_patterns": array of strings (titles of the targeted patterns),
+  "items": [
+    {
+      "id": integer (1..N),
+      "vi_sentence": string (natural everyday Vietnamese sentence, 15-30 words),
+      "target_pattern": string (exact pattern title this sentence targets),
+      "hint_vi": string (very light Vietnamese cue without giving away the English answer)
+    }
+  ]
+}"""
+
+
+GRADE_DRILL_SYSTEM_PROMPT = """You are a concise Vietnamese-to-English drill grader.
+Grade each learner translation against its Vietnamese sentence and targeted error pattern.
+
+Return valid JSON only with EXACTLY this structure:
+{
+  "overall_score": integer (0-100),
+  "summary_vi": string (1-2 concise Vietnamese sentences evaluating the drill performance),
+  "results": [
+    {
+      "vi_sentence": string,
+      "user_translation": string,
+      "passed": boolean (true if score >= 75 and the targeted error was avoided),
+      "score": integer (0-100),
+      "better_version": string (a natural idiomatic English version),
+      "feedback_vi": string (concise Vietnamese feedback focusing on the targeted pattern)
+    }
+  ]
+}"""
+
+
+RETRANSLATION_EVAL_SYSTEM_PROMPT = """You are a D2R spaced-retrieval translation coach.
+The learner is re-translating a Vietnamese sentence WITHOUT hints after 3, 7, or 21 days because they previously made a Major error on it.
+Compare their NEW translation against the Vietnamese source, their OLD translation, the previous Native Polish, and their OLD errors.
+
+Return valid JSON only with EXACTLY this structure:
+{
+  "accuracy_score": integer (0-100),
+  "fluency_score": integer (0-100),
+  "improved": boolean (true if meaningfully improved or resolved old Major errors),
+  "fixed_old_errors_vi": string (concise Vietnamese praise/explanation of which old errors were fixed or still present),
+  "remaining_feedback_vi": string (concise Vietnamese tip for anything that can still be polished),
+  "native_polish": string (polished idiomatic version based on the learner's new translation)
+}"""
+
+
+def _offline_analyze_error_patterns(errors: list[dict[str, Any]]) -> dict[str, Any]:
+    buckets: dict[str, dict[str, Any]] = {}
+
+    def _add(pid: str, title: str, cat: str, sev: str, expl: str, rule: str, span: str) -> None:
+        if pid not in buckets:
+            buckets[pid] = {
+                "id": pid,
+                "title_vi": title,
+                "category": cat,
+                "severity": sev,
+                "count": 0,
+                "explanation_vi": expl,
+                "fix_rule_vi": rule,
+                "examples": [],
+            }
+        buckets[pid]["count"] += 1
+        if span and span not in buckets[pid]["examples"] and len(buckets[pid]["examples"]) < 3:
+            buckets[pid]["examples"].append(span)
+
+    for e in errors:
+        span = str(e.get("span_error") or "").strip()
+        hint = str(e.get("hint_to_fix") or "").lower()
+        cat = str(e.get("category") or "Fluency/Style")
+        sev = str(e.get("severity") or "Minor")
+        text = f"{span.lower()} {hint}"
+
+        if any(k in text for k in ("mạo từ", "a/an/the", "article")):
+            _add(
+                "articles_usage",
+                "Thiếu hoặc dùng sai mạo từ (a/an/the)",
+                "Fluency/Style",
+                sev,
+                "Tiếng Việt không có mạo từ bắt buộc nên người học dễ bỏ quên trước danh từ đếm được số ít.",
+                "Kiểm tra mọi danh từ đếm được số ít: đã có a/an/the hoặc từ hạn định chưa?",
+                span,
+            )
+        elif any(k in text for k in ("giới từ", "preposition", "in/on/at")):
+            _add(
+                "preposition_choice",
+                "Nhầm giới từ và cụm động từ",
+                "Fluency/Style",
+                sev,
+                "Giới từ tiếng Anh thường đi cố định theo cụm (collocation) chứ không dịch thẳng từ tiếng Việt.",
+                "Học động từ/tính từ luôn kèm giới từ đi sau (ví dụ: depend on, focus on).",
+                span,
+            )
+        elif any(k in text for k in ("thì ", "tense", "quá khứ", "hiện tại", "động từ")):
+            _add(
+                "tense_consistency",
+                "Chưa nhất quán thì động từ",
+                "Accuracy",
+                sev,
+                "Tiếng Việt không biến đổi hình thái động từ theo thời gian nên dễ quên chia thì.",
+                "Xác định mốc thời gian của cả đoạn trước khi viết rồi giữ nguyên thì xuyên suốt.",
+                span,
+            )
+        elif "accuracy" in cat.lower() or sev.lower() == "major":
+            _add(
+                "meaning_accuracy",
+                "Dịch thiếu ý hoặc lệch sắc thái nghĩa",
+                "Accuracy",
+                "Major",
+                "Một số mệnh đề hoặc ý phụ bị rút gọn quá mức làm thay đổi thông điệp gốc.",
+                "Đếm đủ các ý chính trong câu tiếng Việt trước khi gọt cho câu tiếng Anh gọn lại.",
+                span,
+            )
+        else:
+            _add(
+                "literal_collocation",
+                "Dịch từng chữ / Collocation chưa tự nhiên",
+                "Fluency/Style",
+                "Minor",
+                "Thói quen dịch sát từng từ tiếng Việt dễ tạo cụm từ lạ tai với người bản xứ.",
+                "Ưu tiên cụm động từ/tính từ quen thuộc (collocations) thay vì ghép từng từ đơn.",
+                span,
+            )
+
+    patterns = sorted(buckets.values(), key=lambda x: x["count"], reverse=True)[:5]
+    if not patterns:
+        return {
+            "summary_vi": "Chưa có đủ dữ liệu lỗi để phân cụm. Hãy hoàn thành thêm vài bài dịch nhé!",
+            "patterns": [],
+            "offline": True,
+        }
+    top_title = patterns[0]["title_vi"]
+    return {
+        "summary_vi": f"Nhóm lỗi lặp lại nhiều nhất hiện tại là '{top_title}' ({patterns[0]['count']} lần). Hãy luyện tập Drill vá lỗi để khắc phục triệt để.",
+        "patterns": patterns,
+        "offline": True,
+    }
+
+
+async def analyze_error_patterns(
+    errors: list[dict[str, Any]], config: dict[str, str]
+) -> dict[str, Any]:
+    if not errors:
+        return {
+            "summary_vi": "Chưa có dữ liệu lỗi nào được ghi nhận. Hãy nộp ít nhất 1 bài dịch để AI phân tích.",
+            "patterns": [],
+            "offline": True,
+        }
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_analyze_error_patterns(errors)
+    provider = config.get("provider", "gemini")
+    model = config.get("step2_model") or config.get("step1_model") or "gemini-3.8-flash"
+    payload_text = json.dumps(errors[:40], ensure_ascii=False)
+    try:
+        data = await _call_llm_json(
+            provider,
+            model,
+            api_key,
+            ERROR_PATTERNS_SYSTEM_PROMPT,
+            f"Learner MQM errors ({len(errors[:40])} entries):\n{payload_text}",
+            fast_mode=True,
+            request_timeout=22.0,
+            total_budget_seconds=30.0,
+        )
+        patterns = data.get("patterns") if isinstance(data.get("patterns"), list) else []
+        return {
+            "summary_vi": str(data.get("summary_vi") or "").strip(),
+            "patterns": patterns[:5],
+            "offline": False,
+        }
+    except Exception:
+        return _offline_analyze_error_patterns(errors)
+
+
+def _offline_generate_targeted_drill(
+    patterns: list[dict[str, Any]], count: int = 4
+) -> dict[str, Any]:
+    sample_bank = [
+        (
+            "Sáng nay tôi cố tình dậy sớm hơn thường lệ để đi bộ qua công viên yên tĩnh trước khi bắt đầu ngày làm việc.",
+            "Chú ý thì quá khứ và collocation cho 'công viên yên tĩnh' / 'bắt đầu ngày làm việc'.",
+        ),
+        (
+            "Thay vì cứ so sánh bản thân với người khác trên mạng xã hội, tôi đang tập chú ý vào những tiến bộ nhỏ mỗi tuần.",
+            "Chú ý giới từ đi với 'so sánh', 'chú ý vào' và cấu trúc 'Instead of + V-ing'.",
+        ),
+        (
+            "Dù lịch trình khá bận rộn, anh ấy vẫn luôn dành thời gian ăn tối cùng gia đình và lắng nghe mọi người chia sẻ.",
+            "Chú ý cách diễn đạt 'lịch trình bận rộn' và 'dành thời gian' sao cho tự nhiên.",
+        ),
+        (
+            "Khi mới chuyển đến thành phố lớn, tôi mất gần ba tháng để làm quen với nhịp sống nhanh và thời tiết thất thường.",
+            "Chú ý cấu trúc 'It took me + thời gian + to V' và giới từ của 'get used to'.",
+        ),
+        (
+            "Một cuộc trò chuyện thẳng thắn với người bạn thân giúp tôi nhận ra rằng mình đã tự tạo quá nhiều áp lực cho bản thân.",
+            "Chú ý mạo từ cho danh từ đếm được số ít và cách diễn đạt 'tự tạo áp lực'.",
+        ),
+    ]
+    focus = [str(p.get("title_vi") or "Lỗi thường gặp") for p in patterns[:2]]
+    if not focus:
+        focus = ["Độ chính xác & Collocation tự nhiên"]
+    items = []
+    n = max(3, min(5, int(count or 4)))
+    for i in range(n):
+        vi_sent, hint = sample_bank[i % len(sample_bank)]
+        items.append(
+            {
+                "id": i + 1,
+                "vi_sentence": vi_sent,
+                "target_pattern": focus[i % len(focus)],
+                "hint_vi": hint,
+            }
+        )
+    return {"focus_patterns": focus, "items": items, "offline": True}
+
+
+async def generate_targeted_drill(
+    patterns: list[dict[str, Any]], config: dict[str, str], count: int = 4
+) -> dict[str, Any]:
+    n = max(3, min(5, int(count or 4)))
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_generate_targeted_drill(patterns, n)
+    provider = config.get("provider", "gemini")
+    model = config.get("step1_model") or "gemini-3.1-flash-lite"
+    prompt = json.dumps(
+        {
+            "count": n,
+            "target_patterns": patterns[:2],
+        },
+        ensure_ascii=False,
+    )
+    try:
+        data = await _call_llm_json(
+            provider,
+            model,
+            api_key,
+            TARGETED_DRILL_SYSTEM_PROMPT,
+            prompt,
+            fast_mode=True,
+            request_timeout=20.0,
+            total_budget_seconds=28.0,
+        )
+        items = data.get("items") if isinstance(data.get("items"), list) else []
+        if not items:
+            return _offline_generate_targeted_drill(patterns, n)
+        focus = data.get("focus_patterns") if isinstance(data.get("focus_patterns"), list) else []
+        return {"focus_patterns": focus, "items": items[:n], "offline": False}
+    except Exception:
+        return _offline_generate_targeted_drill(patterns, n)
+
+
+def _offline_grade_targeted_drill(items: list[dict[str, Any]]) -> dict[str, Any]:
+    results = []
+    scores = []
+    for item in items:
+        ut = str(item.get("user_translation") or "").strip()
+        wc = len(ut.split())
+        score = 84 if wc >= 8 else (68 if wc >= 4 else 45)
+        passed = score >= 75
+        scores.append(score)
+        results.append(
+            {
+                "vi_sentence": str(item.get("vi_sentence") or ""),
+                "user_translation": ut,
+                "passed": passed,
+                "score": score,
+                "better_version": ut or "(Chưa nhập bản dịch)",
+                "feedback_vi": (
+                    "Bản dịch đủ ý và độ dài tốt (chế độ Offline). Hãy kiểm tra lại mạo từ, giới từ và thì động từ."
+                    if passed
+                    else "Câu dịch còn hơi ngắn hoặc thiếu ý. Hãy viết đủ chủ ngữ, động từ và các chi tiết chính nhé."
+                ),
+            }
+        )
+    overall = round(sum(scores) / len(scores)) if scores else 0
+    return {
+        "overall_score": overall,
+        "summary_vi": f"Bạn đạt {overall}/100 điểm trong bài Drill vá lỗi (chế độ Offline).",
+        "results": results,
+        "offline": True,
+    }
+
+
+async def grade_targeted_drill(
+    items: list[dict[str, Any]], config: dict[str, str]
+) -> dict[str, Any]:
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_grade_targeted_drill(items)
+    provider = config.get("provider", "gemini")
+    model = config.get("step2_model") or config.get("step1_model") or "gemini-3.8-flash"
+    prompt = json.dumps({"items": items}, ensure_ascii=False)
+    try:
+        data = await _call_llm_json(
+            provider,
+            model,
+            api_key,
+            GRADE_DRILL_SYSTEM_PROMPT,
+            prompt,
+            fast_mode=True,
+            request_timeout=22.0,
+            total_budget_seconds=30.0,
+        )
+        results = data.get("results") if isinstance(data.get("results"), list) else []
+        if not results:
+            return _offline_grade_targeted_drill(items)
+        return {
+            "overall_score": max(0, min(100, int(data.get("overall_score") or 0))),
+            "summary_vi": str(data.get("summary_vi") or "").strip(),
+            "results": results,
+            "offline": False,
+        }
+    except Exception:
+        return _offline_grade_targeted_drill(items)
+
+
+def _offline_evaluate_retranslation(
+    source_vi: str,
+    new_translation: str,
+    original_translation: str,
+    original_native_polish: str,
+) -> dict[str, Any]:
+    new_wc = len(new_translation.split())
+    improved = new_wc >= max(4, int(len(source_vi.split()) * 0.4))
+    acc = 85 if improved else 62
+    flu = 82 if improved else 60
+    return {
+        "accuracy_score": acc,
+        "fluency_score": flu,
+        "improved": improved,
+        "fixed_old_errors_vi": (
+            "Bạn đã diễn đạt đầy đủ ý mà không cần gợi ý (chế độ Offline). Hãy đối chiếu từng từ với bản cũ và Native Polish để tự kiểm chứng."
+            if improved
+            else "Bản dịch lại còn hơi ngắn so với câu gốc. Thử bổ sung đầy đủ các chi tiết trước khi nâng mốc ôn nhé."
+        ),
+        "remaining_feedback_vi": "So sánh diff giữa bản dịch cũ và bản mới để giữ lại các collocation tự nhiên.",
+        "native_polish": original_native_polish or new_translation.strip(),
+        "offline": True,
+    }
+
+
+async def evaluate_retranslation(
+    source_vi: str,
+    new_translation: str,
+    original_translation: str,
+    original_native_polish: str,
+    original_errors: list[dict[str, Any]],
+    config: dict[str, str],
+) -> dict[str, Any]:
+    api_key = config.get("api_key", "").strip()
+    if not api_key:
+        return _offline_evaluate_retranslation(
+            source_vi, new_translation, original_translation, original_native_polish
+        )
+    provider = config.get("provider", "gemini")
+    model = config.get("step2_model") or config.get("step1_model") or "gemini-3.8-flash"
+    prompt = json.dumps(
+        {
+            "source_vi": source_vi,
+            "old_translation": original_translation,
+            "old_native_polish": original_native_polish,
+            "old_errors": original_errors[:8],
+            "new_translation_no_hints": new_translation,
+        },
+        ensure_ascii=False,
+    )
+    try:
+        data = await _call_llm_json(
+            provider,
+            model,
+            api_key,
+            RETRANSLATION_EVAL_SYSTEM_PROMPT,
+            prompt,
+            fast_mode=True,
+            request_timeout=20.0,
+            total_budget_seconds=28.0,
+        )
+        return {
+            "accuracy_score": max(0, min(100, int(data.get("accuracy_score") or 75))),
+            "fluency_score": max(0, min(100, int(data.get("fluency_score") or 75))),
+            "improved": bool(data.get("improved", True)),
+            "fixed_old_errors_vi": str(data.get("fixed_old_errors_vi") or "").strip(),
+            "remaining_feedback_vi": str(data.get("remaining_feedback_vi") or "").strip(),
+            "native_polish": str(data.get("native_polish") or original_native_polish or new_translation).strip(),
+            "offline": False,
+        }
+    except Exception:
+        return _offline_evaluate_retranslation(
+            source_vi, new_translation, original_translation, original_native_polish
+        )
