@@ -17,6 +17,67 @@ const API_BASE = rawApiBase || "/api";
 const AUTH_TOKEN_KEY = "dt_auth_token";
 const AUTH_REFRESH_TOKEN_KEY = "dt_auth_refresh_token";
 
+let activeBackupUserId = "guest";
+
+export function setActiveBackupUserId(userId: string | null | undefined): void {
+  activeBackupUserId = (userId || "").trim() || "guest";
+}
+
+function flashcardBackupKey(): string {
+  return `dt_flashcards_backup_${activeBackupUserId}`;
+}
+
+function readFlashcardBackup(): Flashcard[] {
+  try {
+    const raw = localStorage.getItem(flashcardBackupKey());
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeFlashcardBackup(cards: Flashcard[]): void {
+  try {
+    localStorage.setItem(flashcardBackupKey(), JSON.stringify(cards));
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+}
+
+function upsertBackupCards(incoming: Flashcard[]): void {
+  if (!incoming.length) return;
+  const current = readFlashcardBackup();
+  const byKey = new Map<string, Flashcard>();
+  for (const c of current) {
+    const key = (c.back_en || "").trim().toLowerCase();
+    if (key) byKey.set(key, c);
+  }
+  for (const c of incoming) {
+    const key = (c.back_en || "").trim().toLowerCase();
+    if (key) byKey.set(key, c);
+  }
+  writeFlashcardBackup(Array.from(byKey.values()));
+}
+
+function removeBackupCardById(id: number): void {
+  const current = readFlashcardBackup();
+  writeFlashcardBackup(current.filter((c) => c.id !== id));
+}
+
+function removeBackupCardsBySyncScope(cardIds?: number[], lessonId?: number | null): void {
+  const current = readFlashcardBackup();
+  if (cardIds && cardIds.length > 0) {
+    const idSet = new Set(cardIds);
+    writeFlashcardBackup(current.filter((c) => !idSet.has(c.id)));
+  } else if (lessonId !== null && lessonId !== undefined) {
+    writeFlashcardBackup(current.filter((c) => c.lesson_id !== lessonId));
+  } else {
+    writeFlashcardBackup([]);
+  }
+}
+
 /**
  * Resolve a backend asset path like "/api/covers/abc.jpg" against API_BASE
  * so cross-origin deployments (e.g. Cloudflare Workers + Render) load images from Render.
@@ -240,7 +301,7 @@ export const api = {
       body: JSON.stringify({ user_translation, target_sentence: target_sentence || null }),
     }),
 
-  reviseRound2: (
+  reviseRound2: async (
     lessonId: number,
     user_translation: string,
     target_sentence?: string,
@@ -249,8 +310,8 @@ export const api = {
       total_hints_count?: number;
       scaffolding_level?: string;
     }
-  ) =>
-    request<{
+  ) => {
+    const res = await request<{
       remaining_errors: MqmError[];
       score: ScoreSummary;
       native_polish: string;
@@ -272,9 +333,53 @@ export const api = {
         total_hints_count: options?.total_hints_count ?? 0,
         scaffolding_level: options?.scaffolding_level ?? "full",
       }),
-    }),
+    });
+    if (res.saved_cards?.length) {
+      upsertBackupCards(res.saved_cards);
+    }
+    return res;
+  },
 
-  listFlashcards: () => request<Flashcard[]>("/flashcards"),
+  listFlashcards: async () => {
+    const remote = await request<Flashcard[]>("/flashcards");
+    const backup = readFlashcardBackup();
+    const remoteKeys = new Set(remote.map((c) => (c.back_en || "").trim().toLowerCase()));
+    const missing = backup.filter((c) => {
+      const k = (c.back_en || "").trim().toLowerCase();
+      return k && (c.front_vi || "").trim() && !remoteKeys.has(k);
+    });
+    if (missing.length === 0) {
+      writeFlashcardBackup(remote);
+      return remote;
+    }
+    // Render may have restarted and reset SQLite — auto-restore unsynced cards once
+    for (const card of missing) {
+      const payloadBase = {
+        front_vi: card.front_vi,
+        back_en: card.back_en,
+        pos: card.pos || "",
+        note: card.note || "",
+      };
+      try {
+        await request<Flashcard>("/flashcards", {
+          method: "POST",
+          body: JSON.stringify({ ...payloadBase, lesson_id: card.lesson_id ?? null }),
+        });
+      } catch {
+        try {
+          await request<Flashcard>("/flashcards", {
+            method: "POST",
+            body: JSON.stringify({ ...payloadBase, lesson_id: null }),
+          });
+        } catch {
+          // Ignore individual restore failure; keep backup intact for next retry
+        }
+      }
+    }
+    const refreshed = await request<Flashcard[]>("/flashcards");
+    writeFlashcardBackup(refreshed.length >= backup.length ? refreshed : [...refreshed, ...missing.filter((m) => !refreshed.some((r) => (r.back_en || "").trim().toLowerCase() === (m.back_en || "").trim().toLowerCase()))]);
+    return refreshed;
+  },
   explainVocab: (payload: {
     lesson_id: number;
     term: string;
@@ -288,17 +393,20 @@ export const api = {
         body: JSON.stringify(payload),
       }
     ),
-  createFlashcard: (payload: {
+  createFlashcard: async (payload: {
     lesson_id?: number | null;
     front_vi: string;
     back_en: string;
     pos?: string;
     note?: string;
-  }) =>
-    request<Flashcard>("/flashcards", {
+  }) => {
+    const created = await request<Flashcard>("/flashcards", {
       method: "POST",
       body: JSON.stringify({ ...payload, lesson_id: payload.lesson_id ?? null }),
-    }),
+    });
+    upsertBackupCards([created]);
+    return created;
+  },
   translate: (payload: {
     text: string;
     source_lang: "en" | "vi";
@@ -309,8 +417,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  deleteFlashcard: (id: number) => request<{ deleted: boolean }>(`/flashcards/${id}`, { method: "DELETE" }),
-  deleteAllFlashcards: () => request<{ deleted_count: number }>("/flashcards", { method: "DELETE" }),
+  deleteFlashcard: async (id: number) => {
+    const res = await request<{ deleted: boolean }>(`/flashcards/${id}`, { method: "DELETE" });
+    removeBackupCardById(id);
+    return res;
+  },
+  deleteAllFlashcards: async () => {
+    const res = await request<{ deleted_count: number }>("/flashcards", { method: "DELETE" });
+    writeFlashcardBackup([]);
+    return res;
+  },
   ankiStatus: () => request<{ connected: boolean; version?: number; error?: string }>("/anki/status"),
   ankiSync: (card_ids?: number[]) =>
     request<{ synced_count: number; duplicate_count?: number; message?: string }>("/anki/sync", {
@@ -318,14 +434,19 @@ export const api = {
       body: JSON.stringify({ card_ids: card_ids ?? null }),
     }),
   supabaseStatus: () => request<{ connected: boolean; error?: string }>("/supabase/status"),
-  syncFlashcardsToSupabase: (card_ids?: number[], lesson_id?: number | null) =>
-    request<import("../types").TopicSyncResponse>("/flashcards/sync-supabase", {
+  syncFlashcardsToSupabase: async (card_ids?: number[], lesson_id?: number | null) => {
+    const res = await request<import("../types").TopicSyncResponse>("/flashcards/sync-supabase", {
       method: "POST",
       body: JSON.stringify({
         card_ids: card_ids ?? null,
         lesson_id: lesson_id ?? null,
       }),
-    }),
+    });
+    if (res.supabase_synced) {
+      removeBackupCardsBySyncScope(card_ids, lesson_id);
+    }
+    return res;
+  },
 
   getSettings: () => request<AppSettings>("/settings"),
   saveSettings: (settings: AppSettings) =>

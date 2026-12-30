@@ -47,14 +47,30 @@ create table if not exists dt_cards (
   created_at timestamptz not null default now()
 );
 
+create table if not exists dt_flashcards (
+  id text primary key,
+  user_id text not null default 'guest',
+  lesson_title text not null default '',
+  front_vi text not null,
+  back_en text not null,
+  pos text not null default '',
+  note text not null default '',
+  anki_synced boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
 alter table dt_decks enable row level security;
 alter table dt_cards enable row level security;
+alter table dt_flashcards enable row level security;
 grant all on table public.dt_decks to anon, authenticated;
 grant all on table public.dt_cards to anon, authenticated;
+grant all on table public.dt_flashcards to anon, authenticated;
 drop policy if exists "Allow anon all dt_decks" on dt_decks;
 drop policy if exists "Allow anon all dt_cards" on dt_cards;
+drop policy if exists "Allow anon all dt_flashcards" on dt_flashcards;
 create policy "Allow anon all dt_decks" on dt_decks for all to anon using (true) with check (true);
-create policy "Allow anon all dt_cards" on dt_cards for all to anon using (true) with check (true);`;
+create policy "Allow anon all dt_cards" on dt_cards for all to anon using (true) with check (true);
+create policy "Allow anon all dt_flashcards" on dt_flashcards for all to anon using (true) with check (true);`;
 
 export function SettingsPage({ onAnkiStatusChange }: SettingsPageProps) {
   const [settings, setSettings] = useState<AppSettings>({

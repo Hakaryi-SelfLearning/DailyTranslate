@@ -54,13 +54,17 @@ from services.llm_service import (
 )
 from services.rss_service import fetch_rss_articles
 from services.supabase_service import (
+    delete_all_flashcards_from_supabase,
+    delete_flashcard_from_supabase,
     delete_speaking_session_from_supabase,
     fetch_attempts_from_supabase,
+    fetch_flashcards_from_supabase,
     fetch_speaking_sessions_from_supabase,
     fetch_study_logs_from_supabase,
     push_decks_to_supabase,
     test_supabase_connection,
     upsert_attempt_to_supabase,
+    upsert_flashcard_to_supabase,
     upsert_speaking_session_to_supabase,
     upsert_study_log_to_supabase,
 )
@@ -929,6 +933,75 @@ def get_dynamic_sitemap() -> Response:
 
 
 _ATTEMPTS_SYNCED_USERS: set[str] = set()
+_FLASHCARDS_SYNCED_USERS: set[str] = set()
+
+
+async def _hydrate_flashcards_from_supabase(conn: Any, uid: str) -> None:
+    if uid in _FLASHCARDS_SYNCED_USERS:
+        return
+    cfg = _get_settings_dict(conn, uid)
+    remote_rows = await fetch_flashcards_from_supabase(
+        cfg.get("supabase_url", ""), cfg.get("supabase_key", ""), uid
+    )
+    if remote_rows:
+        lesson_rows = conn.execute(
+            """
+            SELECT l.id, a.title
+            FROM lessons l
+            JOIN articles a ON a.id = l.article_id
+            WHERE a.user_id = ?
+            """,
+            (uid,),
+        ).fetchall()
+        title_to_lesson: dict[str, int] = {
+            (r["title"] or "").strip().lower(): int(r["id"]) for r in lesson_rows
+        }
+        inserted_any = False
+        fallback_lesson_id: int | None = None
+        for row in remote_rows:
+            back_en = str(row.get("back_en") or "").strip()
+            front_vi = str(row.get("front_vi") or "").strip()
+            if not back_en or not front_vi:
+                continue
+            exists = conn.execute(
+                """
+                SELECT 1 FROM flashcards f
+                JOIN lessons l ON l.id = f.lesson_id
+                JOIN articles a ON a.id = l.article_id
+                WHERE LOWER(TRIM(f.back_en)) = LOWER(?) AND a.user_id = ?
+                LIMIT 1
+                """,
+                (back_en, uid),
+            ).fetchone()
+            if exists:
+                continue
+            title_key = str(row.get("lesson_title") or "").strip().lower()
+            target_lesson_id = title_to_lesson.get(title_key)
+            if target_lesson_id is None:
+                if fallback_lesson_id is None:
+                    fallback_lesson_id = _get_or_create_quick_translate_lesson(conn, uid)
+                target_lesson_id = fallback_lesson_id
+            created_at = str(row.get("created_at") or "").strip() or datetime.now(timezone.utc).isoformat()
+            conn.execute(
+                """
+                INSERT INTO flashcards (user_id, lesson_id, front_vi, back_en, pos, note, anki_synced, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    uid,
+                    target_lesson_id,
+                    front_vi,
+                    back_en,
+                    str(row.get("pos") or "").strip(),
+                    str(row.get("note") or "").strip(),
+                    1 if row.get("anki_synced") else 0,
+                    created_at,
+                ),
+            )
+            inserted_any = True
+        if inserted_any:
+            conn.commit()
+    _FLASHCARDS_SYNCED_USERS.add(uid)
 
 
 async def _hydrate_attempts_from_supabase(conn: Any, uid: str) -> None:
@@ -1637,6 +1710,19 @@ async def revise_lesson_round_2(
             target_sent,
             now,
         )
+        for card in saved_cards:
+            await upsert_flashcard_to_supabase(
+                config.get("supabase_url", ""),
+                config.get("supabase_key", ""),
+                uid,
+                row["title"],
+                card.get("front_vi", ""),
+                card.get("back_en", ""),
+                card.get("pos", ""),
+                card.get("note", ""),
+                False,
+                now,
+            )
         await _sync_today_study_log_to_supabase(conn, uid, config)
         result["saved_cards"] = saved_cards
         result["attempt_id"] = attempt_id
@@ -1730,10 +1816,11 @@ async def explain_vocab(
 
 
 @app.get("/api/flashcards")
-def list_flashcards(user: dict[str, str] | None = Depends(get_current_user)) -> list[dict[str, Any]]:
+async def list_flashcards(user: dict[str, str] | None = Depends(get_current_user)) -> list[dict[str, Any]]:
     uid = _user_id(user)
     conn = get_connection()
     try:
+        await _hydrate_flashcards_from_supabase(conn, uid)
         rows = conn.execute(
             """
             SELECT f.*, a.title AS lesson_title
@@ -1796,7 +1883,7 @@ def _get_or_create_quick_translate_lesson(conn: Any, user_id: str = "") -> int:
 
 
 @app.post("/api/flashcards")
-def create_flashcard(
+async def create_flashcard(
     payload: FlashcardCreate, user: dict[str, str] | None = Depends(get_current_user)
 ) -> dict[str, Any]:
     uid = _user_id(user)
@@ -1809,10 +1896,11 @@ def create_flashcard(
 
     conn = get_connection()
     try:
+        lesson_title = "Từ vựng Dịch Nhanh (Anh ↔ Việt)"
         if payload.lesson_id is not None:
             row = conn.execute(
                 """
-                SELECT l.id FROM lessons l
+                SELECT l.id, a.title FROM lessons l
                 JOIN articles a ON a.id = l.article_id
                 WHERE l.id = ? AND a.user_id = ?
                 """,
@@ -1821,6 +1909,7 @@ def create_flashcard(
             if not row:
                 raise HTTPException(status_code=404, detail="Không tìm thấy bài học")
             target_lesson_id = payload.lesson_id
+            lesson_title = str(row["title"] or "")
         else:
             target_lesson_id = _get_or_create_quick_translate_lesson(conn, uid)
 
@@ -1865,6 +1954,19 @@ def create_flashcard(
             ),
         )
         conn.commit()
+        cfg = _get_settings_dict(conn, uid)
+        await upsert_flashcard_to_supabase(
+            cfg.get("supabase_url", ""),
+            cfg.get("supabase_key", ""),
+            uid,
+            lesson_title,
+            front_vi,
+            back_en,
+            pos,
+            note,
+            False,
+            now,
+        )
         return {
             "id": cur.lastrowid,
             "lesson_id": target_lesson_id,
@@ -1881,7 +1983,7 @@ def create_flashcard(
 
 
 @app.delete("/api/flashcards")
-def delete_all_flashcards(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, int]:
+async def delete_all_flashcards(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, int]:
     uid = _user_id(user)
     conn = get_connection()
     try:
@@ -1897,18 +1999,33 @@ def delete_all_flashcards(user: dict[str, str] | None = Depends(get_current_user
             (uid,),
         )
         conn.commit()
+        cfg = _get_settings_dict(conn, uid)
+        await delete_all_flashcards_from_supabase(
+            cfg.get("supabase_url", ""),
+            cfg.get("supabase_key", ""),
+            uid,
+        )
         return {"deleted_count": cur.rowcount or 0}
     finally:
         conn.close()
 
 
 @app.delete("/api/flashcards/{card_id}")
-def delete_flashcard(
+async def delete_flashcard(
     card_id: int, user: dict[str, str] | None = Depends(get_current_user)
 ) -> dict[str, bool]:
     uid = _user_id(user)
     conn = get_connection()
     try:
+        existing = conn.execute(
+            """
+            SELECT f.back_en FROM flashcards f
+            JOIN lessons l ON l.id = f.lesson_id
+            JOIN articles a ON a.id = l.article_id
+            WHERE f.id = ? AND a.user_id = ?
+            """,
+            (card_id, uid),
+        ).fetchone()
         conn.execute(
             """
             DELETE FROM flashcards
@@ -1921,6 +2038,14 @@ def delete_flashcard(
             (card_id, uid),
         )
         conn.commit()
+        if existing and existing["back_en"]:
+            cfg = _get_settings_dict(conn, uid)
+            await delete_flashcard_from_supabase(
+                cfg.get("supabase_url", ""),
+                cfg.get("supabase_key", ""),
+                uid,
+                str(existing["back_en"]),
+            )
         return {"deleted": True}
     finally:
         conn.close()
@@ -2088,6 +2213,7 @@ async def sync_flashcards_supabase(
     uid = _user_id(user)
     conn = get_connection()
     try:
+        await _hydrate_flashcards_from_supabase(conn, uid)
         cfg = _get_settings_dict(conn, uid)
         if payload.card_ids:
             placeholders = ",".join("?" for _ in payload.card_ids)
@@ -2208,6 +2334,7 @@ async def sync_flashcards_supabase(
     total_cards = sum(len(d.get("cards", [])) for d in decks)
 
     synced_card_ids = [item["id"] for item in items]
+    synced_back_ens = [str(item.get("back_en") or "").strip() for item in items if item.get("back_en")]
 
     supa_url = cfg.get("supabase_url", "").strip()
     supa_key = cfg.get("supabase_key", "").strip()
@@ -2231,6 +2358,8 @@ async def sync_flashcards_supabase(
                     deleted_count = cur.rowcount or len(synced_card_ids)
                 finally:
                     del_conn.close()
+                for back_en in synced_back_ens:
+                    await delete_flashcard_from_supabase(supa_url, supa_key, uid, back_en)
             message = (
                 f"Đã gom {res['cards_synced']} thẻ vào {res['decks_synced']} chủ đề, "
                 f"đồng bộ lên Supabase và xóa {deleted_count} thẻ khỏi kho ôn tập!"
@@ -2251,10 +2380,11 @@ async def sync_flashcards_supabase(
 
 
 @app.get("/api/analytics")
-def get_analytics(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
+async def get_analytics(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
     uid = _user_id(user)
     conn = get_connection()
     try:
+        await _hydrate_flashcards_from_supabase(conn, uid)
         completed_lessons = conn.execute(
             """
             SELECT COUNT(*) FROM lessons l

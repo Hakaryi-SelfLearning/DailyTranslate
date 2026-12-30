@@ -869,6 +869,97 @@ def test_group1_independence_reflections_error_map_drills_retranslation(tmp_path
     assert s3["next_due_at"] is None
 
 
+def test_flashcard_supabase_upsert_hydrate_and_delete(tmp_path, monkeypatch):
+    import main as main_mod
+    from database import get_connection, init_db, seed_sample_data
+
+    db_file = str(tmp_path / "fc_sync.db")
+    init_db(db_file)
+    seed_sample_data(db_file)
+    monkeypatch.setattr("database.DB_PATH", db_file)
+
+    fake_remote: dict[str, dict] = {}
+    deleted_terms: list[str] = []
+
+    async def fake_upsert(
+        supabase_url,
+        supabase_key,
+        user_id,
+        lesson_title,
+        front_vi,
+        back_en,
+        pos,
+        note,
+        anki_synced,
+        created_at,
+    ):
+        fake_remote[back_en.strip().lower()] = {
+            "id": f"sync-{len(fake_remote) + 1}",
+            "lesson_title": lesson_title,
+            "front_vi": front_vi,
+            "back_en": back_en,
+            "pos": pos,
+            "note": note,
+            "anki_synced": anki_synced,
+            "created_at": created_at,
+        }
+        return True
+
+    async def fake_fetch(supabase_url, supabase_key, user_id):
+        return list(fake_remote.values())
+
+    async def fake_delete(supabase_url, supabase_key, user_id, back_en):
+        deleted_terms.append(back_en.strip().lower())
+        fake_remote.pop(back_en.strip().lower(), None)
+        return True
+
+    monkeypatch.setattr(main_mod, "upsert_flashcard_to_supabase", fake_upsert)
+    monkeypatch.setattr(main_mod, "fetch_flashcards_from_supabase", fake_fetch)
+    monkeypatch.setattr(main_mod, "delete_flashcard_from_supabase", fake_delete)
+    main_mod._FLASHCARDS_SYNCED_USERS.clear()
+
+    client = TestClient(main_mod.app)
+    lessons = client.get("/api/lessons").json()
+    lesson_id = lessons[0]["id"]
+
+    # 1. Create flashcard -> automatically persisted to Supabase mock
+    created = client.post(
+        "/api/flashcards",
+        json={
+            "lesson_id": lesson_id,
+            "front_vi": "sắp xếp thời gian",
+            "back_en": "carve out time",
+            "pos": "cụm động từ",
+            "note": "Try to carve out time for yourself.",
+        },
+    )
+    assert created.status_code == 200
+    assert "carve out time" in fake_remote
+
+    # 2. Simulate Render restart wiping SQLite + in-memory hydration cache
+    conn = get_connection(db_file)
+    try:
+        conn.execute("DELETE FROM flashcards")
+        conn.commit()
+    finally:
+        conn.close()
+    main_mod._FLASHCARDS_SYNCED_USERS.clear()
+
+    # 3. GET /api/flashcards automatically hydrates missing card from Supabase
+    listed = client.get("/api/flashcards")
+    assert listed.status_code == 200
+    cards = listed.json()
+    assert any(c["back_en"] == "carve out time" for c in cards)
+    restored_id = next(c["id"] for c in cards if c["back_en"] == "carve out time")
+
+    # 4. Deleting the card also deletes it from Supabase
+    del_res = client.delete(f"/api/flashcards/{restored_id}")
+    assert del_res.status_code == 200
+    assert "carve out time" in deleted_terms
+    assert "carve out time" not in fake_remote
+
+
+
 
 
 

@@ -4,6 +4,7 @@ import {
   clearAuthTokens,
   getAuthToken,
   getRefreshToken,
+  setActiveBackupUserId,
 } from "./api/client";
 import { ChristmasMusicPlayer } from "./components/ChristmasMusicPlayer";
 import { Navbar, type NavTab } from "./components/Layout/Navbar";
@@ -195,6 +196,7 @@ export function App() {
 
   useEffect(() => {
     if (!authChecked) return;
+    setActiveBackupUserId(activeUserId);
     refreshLessons();
     refreshStreak();
     api
@@ -204,6 +206,7 @@ export function App() {
   }, [authChecked, activeUserId, refreshLessons, refreshStreak]);
 
   const handleAuthSuccess = (loggedInUser: AuthUser) => {
+    setActiveBackupUserId(loggedInUser.id);
     setSelectedLessonId(getSavedLessonId(loggedInUser.id));
     setUser(loggedInUser);
     setShowAuth(false);
@@ -211,6 +214,7 @@ export function App() {
 
   const handleLogout = () => {
     clearAuthTokens();
+    setActiveBackupUserId(null);
     setUser(null);
     setSelectedLessonId(getSavedLessonId(null));
   };

@@ -454,3 +454,140 @@ async def delete_speaking_session_from_supabase(
         return resp.status_code < 400
     except Exception:
         return False
+
+
+def _flashcard_sync_id(scope: str, back_en: str) -> str:
+    raw = f"{scope}|{back_en.strip().lower()}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+async def upsert_flashcard_to_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+    lesson_title: str,
+    front_vi: str,
+    back_en: str,
+    pos: str,
+    note: str,
+    anki_synced: bool,
+    created_at: str,
+) -> bool:
+    """Persist a pending flashcard to Supabase dt_flashcards. Non-fatal on error."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    clean_en = (back_en or "").strip()
+    clean_vi = (front_vi or "").strip()
+    if not url or not key or not clean_en or not clean_vi:
+        return False
+
+    scope = user_id or "guest"
+    headers = {
+        **_build_headers(key),
+        "Prefer": "resolution=merge-duplicates,return=minimal",
+    }
+    payload = [
+        {
+            "id": _flashcard_sync_id(scope, clean_en),
+            "user_id": scope,
+            "lesson_title": (lesson_title or "").strip(),
+            "front_vi": clean_vi,
+            "back_en": clean_en,
+            "pos": (pos or "").strip(),
+            "note": (note or "").strip(),
+            "anki_synced": bool(anki_synced),
+            "created_at": created_at or datetime.now(timezone.utc).isoformat(),
+        }
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.post(
+                f"{url}/rest/v1/dt_flashcards",
+                headers=headers,
+                json=payload,
+            )
+        return resp.status_code < 400
+    except Exception:
+        return False
+
+
+async def fetch_flashcards_from_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+) -> list[dict[str, Any]]:
+    """Fetch persisted pending flashcards for a user from Supabase dt_flashcards. Non-fatal on error."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    if not url or not key:
+        return []
+
+    scope = user_id or "guest"
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                f"{url}/rest/v1/dt_flashcards",
+                params={
+                    "select": "id,lesson_title,front_vi,back_en,pos,note,anki_synced,created_at",
+                    "user_id": f"eq.{scope}",
+                    "order": "created_at.asc",
+                },
+                headers=_build_headers(key),
+            )
+        if resp.status_code == 200:
+            data = resp.json()
+            return data if isinstance(data, list) else []
+        return []
+    except Exception:
+        return []
+
+
+async def delete_flashcard_from_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+    back_en: str,
+) -> bool:
+    """Delete a single pending flashcard from Supabase dt_flashcards. Non-fatal on error."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    clean_en = (back_en or "").strip()
+    if not url or not key or not clean_en:
+        return False
+
+    scope = user_id or "guest"
+    sync_id = _flashcard_sync_id(scope, clean_en)
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.delete(
+                f"{url}/rest/v1/dt_flashcards",
+                params={"id": f"eq.{sync_id}", "user_id": f"eq.{scope}"},
+                headers=_build_headers(key),
+            )
+        return resp.status_code < 400
+    except Exception:
+        return False
+
+
+async def delete_all_flashcards_from_supabase(
+    supabase_url: str,
+    supabase_key: str,
+    user_id: str,
+) -> bool:
+    """Delete all pending flashcards for a user from Supabase dt_flashcards. Non-fatal on error."""
+    url = _clean_url(supabase_url)
+    key = supabase_key.strip()
+    if not url or not key:
+        return False
+
+    scope = user_id or "guest"
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.delete(
+                f"{url}/rest/v1/dt_flashcards",
+                params={"user_id": f"eq.{scope}"},
+                headers=_build_headers(key),
+            )
+        return resp.status_code < 400
+    except Exception:
+        return False
