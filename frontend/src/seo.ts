@@ -136,7 +136,8 @@ function setCanonical(url: string): void {
 }
 
 export function applyRouteSeo(tab: NavTab, currentPathname?: string): void {
-  const isHome = tab === "workspace" && (currentPathname === "/" || currentPathname === "");
+  const normalizedPath = (currentPathname ?? "").replace(/\/+$/, "") || "/";
+  const isHome = normalizedPath === "/" || normalizedPath === "/gioi-thieu";
   const meta = isHome ? HOME_SEO : TAB_SEO_MAP[tab];
 
   document.title = meta.title;

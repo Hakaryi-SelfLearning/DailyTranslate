@@ -16,6 +16,7 @@ import { AuthPage } from "./pages/AuthPage";
 import { ClozeSprintPage } from "./pages/ClozeSprintPage";
 import { DictationPage } from "./pages/DictationPage";
 import { FlashcardsPage } from "./pages/FlashcardsPage";
+import { HomePage } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { PublicLessonPage } from "./pages/PublicLessonPage";
@@ -93,9 +94,15 @@ export function App() {
   const [publicLessonSlug, setPublicLessonSlug] = useState<string | null>(() =>
     typeof window !== "undefined" ? parseLessonSlugFromPathname(window.location.pathname) : null
   );
+  const [showHome, setShowHome] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const p = window.location.pathname.replace(/\/+$/, "") || "/";
+    return (p === "/" || p === "/gioi-thieu") && !parseLessonSlugFromPathname(window.location.pathname);
+  });
 
   const setActiveTab = useCallback((tab: NavTab) => {
     setPublicLessonSlug(null);
+    setShowHome(false);
     setActiveTabState(tab);
     if (typeof window === "undefined") return;
     const targetPath = TAB_SEO_MAP[tab].path;
@@ -107,15 +114,22 @@ export function App() {
 
   useEffect(() => {
     if (!publicLessonSlug) {
-      applyRouteSeo(activeTab, window.location.pathname);
+      applyRouteSeo(activeTab, showHome ? "/" : window.location.pathname);
     }
     const onPopState = () => {
-      const slug = parseLessonSlugFromPathname(window.location.pathname);
+      const p = window.location.pathname.replace(/\/+$/, "") || "/";
+      const slug = parseLessonSlugFromPathname(p);
       setPublicLessonSlug(slug);
-      if (!slug) {
-        const nextTab = tabFromPathname(window.location.pathname);
+      if (slug) {
+        setShowHome(false);
+      } else if (p === "/gioi-thieu" || (p === "/" && !getAuthToken() && !getRefreshToken())) {
+        setShowHome(true);
+        applyRouteSeo("workspace", p);
+      } else {
+        setShowHome(false);
+        const nextTab = tabFromPathname(p);
         setActiveTabState(nextTab);
-        applyRouteSeo(nextTab, window.location.pathname);
+        applyRouteSeo(nextTab, p);
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -198,6 +212,13 @@ export function App() {
           if (saved !== null) {
             setSelectedLessonId(saved);
           }
+          const p = typeof window !== "undefined" ? window.location.pathname.replace(/\/+$/, "") || "/" : "/";
+          if (p === "/") {
+            setShowHome(false);
+            setActiveTabState("workspace");
+            window.history.replaceState({ tab: "workspace" }, "", TAB_SEO_MAP.workspace.path);
+            applyRouteSeo("workspace", TAB_SEO_MAP.workspace.path);
+          }
         } else {
           clearAuthTokens();
           setUser(null);
@@ -228,6 +249,8 @@ export function App() {
     setSelectedLessonId(getSavedLessonId(loggedInUser.id));
     setUser(loggedInUser);
     setShowAuth(false);
+    setShowHome(false);
+    setActiveTab("workspace");
   };
 
   const handleLogout = () => {
@@ -235,6 +258,11 @@ export function App() {
     setActiveBackupUserId(null);
     setUser(null);
     setSelectedLessonId(getSavedLessonId(null));
+    setShowHome(true);
+    if (typeof window !== "undefined") {
+      window.history.pushState({ home: true }, "", "/");
+      applyRouteSeo("workspace", "/");
+    }
   };
 
   const handleCheckinToday = async () => {
@@ -247,6 +275,32 @@ export function App() {
       <AuthPage
         onAuthSuccess={handleAuthSuccess}
         onBack={() => setShowAuth(false)}
+      />
+    );
+  }
+
+  if (showHome && !authChecked && (getAuthToken() || getRefreshToken())) {
+    return (
+      <div className="min-h-screen bg-light-surface dark:bg-dark-surface flex items-center justify-center">
+        <div
+          role="status"
+          aria-label="Đang kiểm tra đăng nhập"
+          className="w-10 h-10 rounded-full border-4 border-light-primary/20 dark:border-dark-primary/20 border-t-light-primary dark:border-t-dark-primary animate-spin"
+        />
+      </div>
+    );
+  }
+
+  if (showHome) {
+    return (
+      <HomePage
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onOpenAuth={() => setShowAuth(true)}
+        onEnterApp={(tab = "workspace") => {
+          setShowHome(false);
+          setActiveTab(tab);
+        }}
       />
     );
   }
