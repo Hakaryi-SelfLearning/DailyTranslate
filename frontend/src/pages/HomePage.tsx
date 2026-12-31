@@ -9,6 +9,7 @@ interface HomePageProps {
   onToggleTheme: () => void;
   onOpenAuth: () => void;
   onEnterApp: (tab?: NavTab) => void;
+  isLoggedIn?: boolean;
 }
 
 interface StudioCard {
@@ -83,6 +84,7 @@ export function HomePage({
   onToggleTheme,
   onOpenAuth,
   onEnterApp,
+  isLoggedIn = false,
 }: HomePageProps) {
   const prefersReducedMotion = useReducedMotion();
   const [motionPaused, setMotionPaused] = useState(false);
@@ -156,20 +158,35 @@ export function HomePage({
                 {theme === "dark" ? "light_mode" : "dark_mode"}
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => onEnterApp("workspace")}
-              className="hidden sm:inline-flex items-center px-3.5 py-2 rounded-lg border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-lg hover:border-light-primary dark:hover:border-dark-primary transition-colors"
-            >
-              Học thử miễn phí
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg shadow-sm hover:opacity-90 transition-opacity active:scale-95"
-            >
-              Đăng nhập
-            </button>
+            {isLoggedIn ? (
+              <button
+                type="button"
+                onClick={() => onEnterApp("workspace")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg shadow-sm hover:opacity-90 transition-opacity active:scale-95"
+              >
+                <span>Vào không gian học tập</span>
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  arrow_forward
+                </span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onEnterApp("workspace")}
+                  className="hidden sm:inline-flex items-center px-3.5 py-2 rounded-lg border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest dark:bg-dark-surface-container font-label text-label-lg hover:border-light-primary dark:hover:border-dark-primary transition-colors"
+                >
+                  Học thử miễn phí
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg shadow-sm hover:opacity-90 transition-opacity active:scale-95"
+                >
+                  Đăng nhập
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -232,29 +249,44 @@ export function HomePage({
               </p>
 
               <div className="flex flex-wrap items-center gap-3.5 pt-2">
-                <button
-                  type="button"
-                  onClick={onOpenAuth}
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg shadow-lg shadow-light-primary/20 hover:opacity-90 transition-all active:scale-95"
-                >
-                  <span>Đăng nhập &amp; Bắt đầu</span>
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                    arrow_forward
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onEnterApp("workspace")}
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/70 dark:border-dark-outline-variant/70 font-label text-label-lg text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary transition-colors active:scale-95"
-                >
-                  <span
-                    className="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary"
-                    aria-hidden="true"
+                {isLoggedIn ? (
+                  <button
+                    type="button"
+                    onClick={() => onEnterApp("workspace")}
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg shadow-lg shadow-light-primary/20 hover:opacity-90 transition-all active:scale-95"
                   >
-                    play_circle
-                  </span>
-                  <span>Học thử miễn phí</span>
-                </button>
+                    <span>Vào không gian học tập</span>
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      arrow_forward
+                    </span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onOpenAuth}
+                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg shadow-lg shadow-light-primary/20 hover:opacity-90 transition-all active:scale-95"
+                    >
+                      <span>Đăng nhập &amp; Bắt đầu</span>
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        arrow_forward
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onEnterApp("workspace")}
+                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/70 dark:border-dark-outline-variant/70 font-label text-label-lg text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary transition-colors active:scale-95"
+                    >
+                      <span
+                        className="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary"
+                        aria-hidden="true"
+                      >
+                        play_circle
+                      </span>
+                      <span>Học thử miễn phí</span>
+                    </button>
+                  </>
+                )}
               </div>
             </motion.div>
 

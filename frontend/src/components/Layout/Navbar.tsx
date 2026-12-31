@@ -119,6 +119,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
 interface NavbarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
+  onGoHome: () => void;
   ankiConnected: boolean;
   user: AuthUser | null;
   onOpenAuth: () => void;
@@ -147,6 +148,7 @@ function getInitials(name?: string, email?: string): string {
 export function Navbar({
   activeTab,
   onSelectTab,
+  onGoHome,
   ankiConnected,
   user,
   onOpenAuth,
@@ -253,8 +255,8 @@ export function Navbar({
           >
             <button
               type="button"
-              onClick={() => onSelectTab("workspace")}
-              title="DailyTranslate — Luyện dịch mỗi ngày"
+              onClick={onGoHome}
+              title="Về Trang Chủ giới thiệu"
               className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-none group"
             >
               <div className="w-9 h-9 rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center shadow-sm shrink-0 transition-transform duration-200 group-hover:scale-105">
@@ -379,7 +381,15 @@ export function Navbar({
         className="lg:hidden m-0 mr-auto h-full max-h-none w-[285px] max-w-[85vw] rounded-none rounded-r-2xl border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-4 text-light-on-surface dark:text-dark-on-surface shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
       >
         <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobile();
+              onGoHome();
+            }}
+            title="Về Trang Chủ giới thiệu"
+            className="flex items-center gap-2.5 text-left focus-visible:outline-none"
+          >
             <div className="w-9 h-9 rounded-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center">
               <span
                 className="material-symbols-outlined text-[20px]"
@@ -392,10 +402,10 @@ export function Navbar({
             <div>
               <div className="font-headline text-title-md font-bold">DailyTranslate</div>
               <div className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Luyện dịch mỗi ngày
+                Về Trang Chủ
               </div>
             </div>
-          </div>
+          </button>
           <button
             type="button"
             onClick={onCloseMobile}
@@ -460,6 +470,7 @@ export function Navbar({
 interface TopUtilityBarProps {
   onOpenMobileMenu: () => void;
   onOpenQuickJump: () => void;
+  onGoHome: () => void;
   streakDays: number;
   studiedToday: boolean;
   onOpenCalendar: () => void;
@@ -471,6 +482,7 @@ interface TopUtilityBarProps {
 export function TopUtilityBar({
   onOpenMobileMenu,
   onOpenQuickJump,
+  onGoHome,
   streakDays,
   studiedToday,
   onOpenCalendar,
@@ -516,6 +528,20 @@ export function TopUtilityBar({
 
       {/* Right: Utility Cluster */}
       <div className="flex items-center gap-2 shrink-0">
+        {/* Back to Landing Home Page */}
+        <button
+          type="button"
+          onClick={onGoHome}
+          title="Về Trang Chủ giới thiệu"
+          aria-label="Về Trang Chủ giới thiệu"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 dark:hover:border-dark-primary/60 hover:text-light-primary dark:hover:text-dark-primary font-label text-label-sm transition-colors"
+        >
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+            home
+          </span>
+          <span className="hidden md:inline">Trang Chủ</span>
+        </button>
+
         {/* Compact Background Music Pill */}
         <button
           type="button"

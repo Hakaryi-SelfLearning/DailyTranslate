@@ -112,6 +112,16 @@ export function App() {
     applyRouteSeo(tab, targetPath);
   }, []);
 
+  const handleGoHome = useCallback(() => {
+    setPublicLessonSlug(null);
+    setShowHome(true);
+    if (typeof window === "undefined") return;
+    if (window.location.pathname !== "/gioi-thieu") {
+      window.history.pushState({ home: true }, "", "/gioi-thieu");
+    }
+    applyRouteSeo("workspace", "/gioi-thieu");
+  }, []);
+
   useEffect(() => {
     if (!publicLessonSlug) {
       applyRouteSeo(activeTab, showHome ? "/" : window.location.pathname);
@@ -297,6 +307,7 @@ export function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         onOpenAuth={() => setShowAuth(true)}
+        isLoggedIn={Boolean(user)}
         onEnterApp={(tab = "workspace") => {
           setShowHome(false);
           setActiveTab(tab);
@@ -315,6 +326,7 @@ export function App() {
         <Navbar
           activeTab={activeTab}
           onSelectTab={setActiveTab}
+          onGoHome={handleGoHome}
           ankiConnected={ankiConnected}
           user={user}
           onOpenAuth={() => setShowAuth(true)}
@@ -327,6 +339,7 @@ export function App() {
           <TopUtilityBar
             onOpenMobileMenu={() => setMobileMenuOpen(true)}
             onOpenQuickJump={() => setQuickJumpOpen(true)}
+            onGoHome={handleGoHome}
             streakDays={streak?.current_streak ?? 0}
             studiedToday={Boolean(streak?.studied_today)}
             onOpenCalendar={() => setCalendarOpen(true)}
