@@ -175,4 +175,16 @@ class DailyTranslateApplicationTests {
         String mapped = authService.mapSupabaseError(400, "{\"msg\":\"Email address \\\"a@example.com\\\" is invalid\"}");
         assertThat(mapped.toLowerCase()).contains("không hợp lệ");
     }
+
+    @Test
+    void bootstrapAdminFromEnvCreatesAndIsIdempotent() {
+        assertThat(authService.bootstrapAdminFromEnv("local-admin", "admin", "", "admin@dailytranslate.local", "Admin")).isFalse();
+        assertThat(authService.bootstrapAdminFromEnv("local-admin", "admin", "RenderAdmin#2026!", "admin@dailytranslate.local", "Admin")).isTrue();
+        // Idempotent second call
+        assertThat(authService.bootstrapAdminFromEnv("local-admin", "admin", "RenderAdmin#2026!", "admin@dailytranslate.local", "Admin")).isTrue();
+
+        var session = authService.loginLocal("admin", "RenderAdmin#2026!");
+        assertThat(session).isNotNull();
+        assertThat(session.get("access_token").toString()).startsWith(AuthService.LOCAL_TOKEN_PREFIX);
+    }
 }

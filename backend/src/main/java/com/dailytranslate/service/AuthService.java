@@ -162,6 +162,39 @@ public class AuthService {
         );
     }
 
+    public boolean bootstrapAdminFromEnv() {
+        String password = System.getenv("ADMIN_PASSWORD");
+        String username = System.getenv("ADMIN_USERNAME");
+        String email = System.getenv("ADMIN_EMAIL");
+        String fullName = System.getenv("ADMIN_FULL_NAME");
+        return bootstrapAdminFromEnv("local-admin", username, password, email, fullName);
+    }
+
+    public boolean bootstrapAdminFromEnv(String userId, String username, String password, String email, String fullName) {
+        if (password == null || password.isBlank()) {
+            return false;
+        }
+        String cleanUsername = (username == null || username.isBlank()) ? "admin" : username.trim();
+        String cleanEmail = (email == null || email.isBlank()) ? "admin@dailytranslate.local" : email.trim();
+        String cleanFullName = (fullName == null || fullName.isBlank()) ? "Admin" : fullName.trim();
+
+        List<Map<String, Object>> existing = jdbc.queryForList(
+                "SELECT username, email, full_name, password_hash FROM local_users WHERE id = ? LIMIT 1",
+                userId
+        );
+        if (!existing.isEmpty()) {
+            Map<String, Object> row = existing.get(0);
+            if (cleanUsername.equals(String.valueOf(row.get("username")))
+                    && cleanEmail.equals(String.valueOf(row.get("email")))
+                    && cleanFullName.equals(String.valueOf(row.get("full_name")))
+                    && verifyPassword(password, String.valueOf(row.get("password_hash")))) {
+                return true;
+            }
+        }
+        upsertLocalUser(userId, cleanUsername, password, cleanFullName, cleanEmail, "admin");
+        return true;
+    }
+
     public Map<String, String> verifySupabaseToken(String token) {
         String[] cfg = settingsService.getSupabaseAuthConfig();
         if (cfg[0].isEmpty() || cfg[1].isEmpty()) return null;

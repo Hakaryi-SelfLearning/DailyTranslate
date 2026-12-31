@@ -1,6 +1,9 @@
-.venv
-__pycache__
-*.pyc
-.pytest_cache
-daily_translate.db
-data
+target/
+data/
+.env
+.env.*
+*.db
+*.sqlite
+*.sqlite3
+.git/
+.idea/

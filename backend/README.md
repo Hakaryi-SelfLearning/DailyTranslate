@@ -1,11 +1,11 @@
 # DailyTranslate Backend — Java 21 & Spring Boot 3.4
 
-Bản backend viết lại bằng **Java 21 + Spring Boot 3.4 + Spring JDBC (`JdbcTemplate`) + SQLite**, tương thích 100% API & database schema với frontend React và bản Python (`backend/`).
+Bản backend viết bằng **Java 21 + Spring Boot 3.4 + Spring JDBC (`JdbcTemplate`) + SQLite**, tương thích 100% API & database schema với frontend React. (Bản Python FastAPI cũ đã được lưu trữ trong lịch sử Git.)
 
 ## Cấu trúc thư mục (dễ đọc để học Spring Boot)
 
 ```text
-backend-java/
+backend/
 ├── pom.xml
 ├── mvnw.cmd / mvnw              # Maven Wrapper (không cần cài Maven sẵn)
 ├── Dockerfile                   # Multi-stage JDK 21 -> JRE 21 Alpine
@@ -45,7 +45,7 @@ backend-java/
 ## Cách chạy trên Windows (chỉ cần JDK 21)
 
 ```powershell
-cd backend-java
+cd backend
 
 # Chạy toàn bộ test JUnit 5 + MockMvc
 .\mvnw.cmd test

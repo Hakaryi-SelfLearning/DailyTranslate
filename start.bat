@@ -9,5 +9,5 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-powershell -NoProfile -Command "for ($i=0; $i -lt 15; $i++) { try { $r = Invoke-RestMethod -Uri 'http://localhost:3001/api/health' -TimeoutSec 2; if ($r.status -eq 'ok') { break } } catch {}; Start-Sleep -Seconds 1 }"
+powershell -NoProfile -Command "for ($i=0; $i -lt 30; $i++) { try { $r = Invoke-RestMethod -Uri 'http://localhost:3001/api/health' -TimeoutSec 2; if ($r.status -eq 'ok') { break } } catch {}; Start-Sleep -Seconds 1 }"
 start "" http://localhost:3001

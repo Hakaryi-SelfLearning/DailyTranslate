@@ -10,6 +10,7 @@ services:
       - ./backend/data:/app/data
     environment:
       - DB_PATH=/app/data/daily_translate.db
+      - PORT=8000
       - ANKI_DEFAULT_URL=http://host.docker.internal:8765
     extra_hosts:
       - "host.docker.internal:host-gateway"

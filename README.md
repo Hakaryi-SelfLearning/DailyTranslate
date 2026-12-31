@@ -25,7 +25,7 @@ A web application for active Vietnamese → English translation practice built o
 
 ## Tech Stack
 
-- **Backend:** Python, FastAPI, Uvicorn, Pydantic, SQLite
+- **Backend:** Java 21, Spring Boot 3.4, Spring JDBC, SQLite, Maven (previous Python FastAPI backend archived in Git history)
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS, Lucide React
 - **Deployment:** Cloudflare Workers (Frontend), Render (Backend), Docker & Docker Compose, Nginx
 
@@ -53,10 +53,7 @@ A web application for active Vietnamese → English translation practice built o
 ### Backend
 ```powershell
 cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
+.\mvnw.cmd spring-boot:run
 ```
 
 ### Frontend

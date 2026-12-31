@@ -2,7 +2,11 @@
 .env
 .env.*
 
-# Python / Backend
+# Java / Backend
+target/
+backend/target/
+
+# Python / Legacy
 .venv/
 venv/
 __pycache__/
