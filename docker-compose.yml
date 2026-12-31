@@ -1,4 +1,22 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dailytranslate-postgres
+    environment:
+      - POSTGRES_DB=dailytranslate
+      - POSTGRES_USER=dailytranslate
+      - POSTGRES_PASSWORD=dailytranslate
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dailytranslate -d dailytranslate"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
@@ -6,12 +24,15 @@ services:
     container_name: dailytranslate-backend
     ports:
       - "8000:8000"
-    volumes:
-      - ./backend/data:/app/data
     environment:
-      - DB_PATH=/app/data/daily_translate.db
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/dailytranslate
+      - SPRING_DATASOURCE_USERNAME=dailytranslate
+      - SPRING_DATASOURCE_PASSWORD=dailytranslate
       - PORT=8000
       - ANKI_DEFAULT_URL=http://host.docker.internal:8765
+    depends_on:
+      postgres:
+        condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -26,3 +47,6 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  postgres_data:

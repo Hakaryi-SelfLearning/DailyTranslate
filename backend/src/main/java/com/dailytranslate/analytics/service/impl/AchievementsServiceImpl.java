@@ -1,11 +1,23 @@
 package com.dailytranslate.analytics.service.impl;
 
-import com.dailytranslate.analytics.repository.AnalyticsRepository;
+import com.dailytranslate.analytics.entity.UserAchievement;
+import com.dailytranslate.analytics.entity.UserProfile;
+import com.dailytranslate.analytics.repository.RetranslationQueueRepository;
+import com.dailytranslate.analytics.repository.UserAchievementRepository;
+import com.dailytranslate.analytics.repository.UserProfileRepository;
 import com.dailytranslate.analytics.service.AchievementsService;
 import com.dailytranslate.analytics.service.StudyLogService;
+import com.dailytranslate.flashcard.repository.FlashcardRepository;
+import com.dailytranslate.flashcard.repository.KnownVocabRepository;
+import com.dailytranslate.lesson.entity.Attempt;
+import com.dailytranslate.lesson.repository.AttemptRepository;
+import com.dailytranslate.lesson.repository.LessonReflectionRepository;
+import com.dailytranslate.lesson.repository.LessonRepository;
+import com.dailytranslate.speaking.repository.SpeakingSessionRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.*;
@@ -31,47 +43,75 @@ public class AchievementsServiceImpl implements AchievementsService {
             new BadgeDef("speaking_5", "Tự Tin Mở Lời", "Thực hiện 5 lượt hội thoại trong phòng Luyện Nói AI.", "skills", "rare", "record_voice_over", 180, "speaking_turns", 5)
     );
 
-    private final AnalyticsRepository analyticsRepository;
+    private final UserProfileRepository userProfileRepository;
+    private final UserAchievementRepository userAchievementRepository;
+    private final LessonRepository lessonRepository;
+    private final FlashcardRepository flashcardRepository;
+    private final LessonReflectionRepository reflectionRepository;
+    private final KnownVocabRepository knownVocabRepository;
+    private final RetranslationQueueRepository retranslationQueueRepository;
+    private final SpeakingSessionRepository speakingSessionRepository;
+    private final AttemptRepository attemptRepository;
     private final StudyLogService studyLogService;
     private final ObjectMapper mapper;
 
-    public AchievementsServiceImpl(AnalyticsRepository analyticsRepository, StudyLogService studyLogService, ObjectMapper mapper) {
-        this.analyticsRepository = analyticsRepository;
+    public AchievementsServiceImpl(
+            UserProfileRepository userProfileRepository,
+            UserAchievementRepository userAchievementRepository,
+            LessonRepository lessonRepository,
+            FlashcardRepository flashcardRepository,
+            LessonReflectionRepository reflectionRepository,
+            KnownVocabRepository knownVocabRepository,
+            RetranslationQueueRepository retranslationQueueRepository,
+            SpeakingSessionRepository speakingSessionRepository,
+            AttemptRepository attemptRepository,
+            StudyLogService studyLogService,
+            ObjectMapper mapper
+    ) {
+        this.userProfileRepository = userProfileRepository;
+        this.userAchievementRepository = userAchievementRepository;
+        this.lessonRepository = lessonRepository;
+        this.flashcardRepository = flashcardRepository;
+        this.reflectionRepository = reflectionRepository;
+        this.knownVocabRepository = knownVocabRepository;
+        this.retranslationQueueRepository = retranslationQueueRepository;
+        this.speakingSessionRepository = speakingSessionRepository;
+        this.attemptRepository = attemptRepository;
         this.studyLogService = studyLogService;
         this.mapper = mapper;
     }
 
     @Override
+    @Transactional
     public Map<String, Object> evaluateProfile(String uid, Map<String, String> userInfo) {
         String scope = (uid == null || uid.isEmpty()) ? "guest" : uid;
         String now = Instant.now().toString();
 
-        List<Map<String, Object>> profRows = analyticsRepository.findUserProfile(scope);
-        Map<String, Object> p = profRows.isEmpty() ? null : profRows.get(0);
+        UserProfile p = userProfileRepository.findById(scope).orElse(null);
         String defaultName = userInfo != null && !userInfo.getOrDefault("full_name", "").isBlank()
                 ? userInfo.get("full_name") : "Khách học tập";
         Map<String, Object> profile = new LinkedHashMap<>();
-        profile.put("display_name", p != null && !String.valueOf(p.get("display_name")).isBlank() ? p.get("display_name") : defaultName);
+        profile.put("display_name", p != null && !p.getDisplayName().isBlank() ? p.getDisplayName() : defaultName);
         profile.put("email", userInfo != null ? userInfo.getOrDefault("email", "") : "");
-        profile.put("bio", p != null ? String.valueOf(p.get("bio")) : "");
-        profile.put("target_cefr", p != null && !String.valueOf(p.get("target_cefr")).isBlank() ? p.get("target_cefr") : "B2");
-        profile.put("daily_goal_minutes", p != null && p.get("daily_goal_minutes") != null ? ((Number) p.get("daily_goal_minutes")).intValue() : 15);
-        profile.put("avatar_emoji", p != null && !String.valueOf(p.get("avatar_emoji")).isBlank() ? p.get("avatar_emoji") : "🎓");
-        profile.put("updated_at", p != null ? String.valueOf(p.get("updated_at")) : "");
+        profile.put("bio", p != null ? p.getBio() : "");
+        profile.put("target_cefr", p != null && !p.getTargetCefr().isBlank() ? p.getTargetCefr() : "B2");
+        profile.put("daily_goal_minutes", p != null ? p.getDailyGoalMinutes() : 15);
+        profile.put("avatar_emoji", p != null && !p.getAvatarEmoji().isBlank() ? p.getAvatarEmoji() : "🎓");
+        profile.put("updated_at", p != null ? p.getUpdatedAt() : "");
 
-        int completedLessons = analyticsRepository.countCompletedLessons(uid, true);
-        int totalLessons = analyticsRepository.countTotalLessons(uid, true);
-        int flashcardsCount = analyticsRepository.countFlashcards(uid);
-        int reflectionsCount = analyticsRepository.countReflections(uid);
-        int knownVocabCount = analyticsRepository.countKnownVocab(uid);
-        int retranslationPassed = analyticsRepository.countRetranslationPassed(uid);
-        int speakingTurns = analyticsRepository.sumSpeakingTurns(uid);
+        int completedLessons = (int) lessonRepository.countByStatusAndArticleUserIdAndArticleSourceNameNot("completed", uid, "Dịch Nhanh");
+        int totalLessons = (int) lessonRepository.countByArticleUserIdAndArticleSourceNameNot(uid, "Dịch Nhanh");
+        int flashcardsCount = (int) flashcardRepository.countByLessonArticleUserId(uid);
+        int reflectionsCount = (int) reflectionRepository.countByUserId(uid);
+        int knownVocabCount = (int) knownVocabRepository.countByUserId(uid);
+        int retranslationPassed = (int) retranslationQueueRepository.countByUserIdAndStageGreaterThanOrUserIdAndCompletedTrue(uid, 0, uid);
+        int speakingTurns = (int) speakingSessionRepository.sumTurnsByUserId(uid);
 
-        List<Map<String, Object>> r2Rows = analyticsRepository.findRound2Scores(uid);
+        List<Attempt> r2Rows = attemptRepository.findRound2ByUserId(uid);
         int bestAcc = 0, sumAcc = 0, cntAcc = 0, bestInd = 0, sumInd = 0, cntInd = 0;
-        for (Map<String, Object> r : r2Rows) {
+        for (Attempt r : r2Rows) {
             try {
-                JsonNode sc = mapper.readTree(String.valueOf(r.getOrDefault("score_summary_json", "{}")));
+                JsonNode sc = mapper.readTree(r.getScoreSummaryJson() == null ? "{}" : r.getScoreSummaryJson());
                 if (sc.has("accuracy_score") && sc.get("accuracy_score").isNumber()) {
                     int acc = sc.get("accuracy_score").asInt();
                     bestAcc = Math.max(bestAcc, acc);
@@ -79,8 +119,8 @@ public class AchievementsServiceImpl implements AchievementsService {
                     cntAcc++;
                 }
             } catch (Exception ignored) {}
-            if (r.get("independence_score") instanceof Number num) {
-                int ind = num.intValue();
+            if (r.getIndependenceScore() != null) {
+                int ind = r.getIndependenceScore();
                 bestInd = Math.max(bestInd, ind);
                 sumInd += ind;
                 cntInd++;
@@ -108,7 +148,10 @@ public class AchievementsServiceImpl implements AchievementsService {
         stats.put("retranslation_passed", retranslationPassed);
         stats.put("speaking_turns", speakingTurns);
 
-        Map<String, String> unlockedMap = analyticsRepository.findUnlockedAchievements(scope);
+        Map<String, String> unlockedMap = new HashMap<>();
+        for (UserAchievement ua : userAchievementRepository.findByUserId(scope)) {
+            unlockedMap.put(ua.getAchievementId(), ua.getUnlockedAt());
+        }
 
         List<String> newlyUnlocked = new ArrayList<>();
         List<Map<String, Object>> achievements = new ArrayList<>();
@@ -117,7 +160,7 @@ public class AchievementsServiceImpl implements AchievementsService {
         for (BadgeDef b : CATALOG) {
             int curVal = stats.getOrDefault(b.metric(), 0);
             if (curVal >= b.target() && !unlockedMap.containsKey(b.id())) {
-                analyticsRepository.insertAchievement(scope, b.id(), now);
+                userAchievementRepository.save(new UserAchievement(scope, b.id(), now));
                 unlockedMap.put(b.id(), now);
                 newlyUnlocked.add(b.id());
             }

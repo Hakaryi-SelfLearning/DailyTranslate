@@ -1,11 +1,26 @@
 package com.dailytranslate.lesson.service.impl;
 
+import com.dailytranslate.DatabaseInitializer;
+import com.dailytranslate.analytics.entity.RetranslationQueue;
+import com.dailytranslate.analytics.repository.RetranslationQueueRepository;
 import com.dailytranslate.analytics.service.StudyLogService;
-import com.dailytranslate.common.config.DatabaseInitializer;
 import com.dailytranslate.common.exception.ApiException;
 import com.dailytranslate.common.security.SsrfGuard;
+import com.dailytranslate.flashcard.entity.Flashcard;
+import com.dailytranslate.flashcard.entity.KnownVocab;
+import com.dailytranslate.flashcard.repository.FlashcardRepository;
+import com.dailytranslate.flashcard.repository.KnownVocabRepository;
 import com.dailytranslate.lesson.client.RssClient;
+import com.dailytranslate.lesson.entity.Article;
+import com.dailytranslate.lesson.entity.Attempt;
+import com.dailytranslate.lesson.entity.Lesson;
+import com.dailytranslate.lesson.entity.LessonReflection;
+import com.dailytranslate.lesson.entity.RssSource;
+import com.dailytranslate.lesson.repository.ArticleRepository;
+import com.dailytranslate.lesson.repository.AttemptRepository;
+import com.dailytranslate.lesson.repository.LessonReflectionRepository;
 import com.dailytranslate.lesson.repository.LessonRepository;
+import com.dailytranslate.lesson.repository.RssSourceRepository;
 import com.dailytranslate.lesson.service.LessonService;
 import com.dailytranslate.lesson.service.VietnameseChunkerService;
 import com.dailytranslate.settings.client.LlmClient;
@@ -14,8 +29,10 @@ import com.dailytranslate.settings.service.CloudHydrationService;
 import com.dailytranslate.settings.service.SettingsService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -24,6 +41,13 @@ import java.util.*;
 @Service
 public class LessonServiceImpl implements LessonService {
     private final LessonRepository lessonRepository;
+    private final ArticleRepository articleRepository;
+    private final AttemptRepository attemptRepository;
+    private final RssSourceRepository rssSourceRepository;
+    private final LessonReflectionRepository reflectionRepository;
+    private final FlashcardRepository flashcardRepository;
+    private final KnownVocabRepository knownVocabRepository;
+    private final RetranslationQueueRepository retranslationQueueRepository;
     private final ObjectMapper mapper;
     private final DatabaseInitializer dbInit;
     private final SettingsService settingsService;
@@ -36,6 +60,13 @@ public class LessonServiceImpl implements LessonService {
 
     public LessonServiceImpl(
             LessonRepository lessonRepository,
+            ArticleRepository articleRepository,
+            AttemptRepository attemptRepository,
+            RssSourceRepository rssSourceRepository,
+            LessonReflectionRepository reflectionRepository,
+            FlashcardRepository flashcardRepository,
+            KnownVocabRepository knownVocabRepository,
+            RetranslationQueueRepository retranslationQueueRepository,
             ObjectMapper mapper,
             DatabaseInitializer dbInit,
             SettingsService settingsService,
@@ -47,6 +78,13 @@ public class LessonServiceImpl implements LessonService {
             CloudHydrationService cloudHydrationService
     ) {
         this.lessonRepository = lessonRepository;
+        this.articleRepository = articleRepository;
+        this.attemptRepository = attemptRepository;
+        this.rssSourceRepository = rssSourceRepository;
+        this.reflectionRepository = reflectionRepository;
+        this.flashcardRepository = flashcardRepository;
+        this.knownVocabRepository = knownVocabRepository;
+        this.retranslationQueueRepository = retranslationQueueRepository;
         this.mapper = mapper;
         this.dbInit = dbInit;
         this.settingsService = settingsService;
@@ -59,24 +97,27 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    @Transactional
     public List<Map<String, Object>> listLessons(String uid) {
         dbInit.ensureUserSeeded(uid);
         cloudHydrationService.hydrateAttempts(uid);
-        return lessonRepository.findLessonsByUser(uid).stream().map(this::serializeLesson).toList();
+        return lessonRepository.findLibraryLessonsByUserId(uid).stream().map(this::serializeLesson).toList();
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, Object> getLesson(String uid, int lessonId) {
-        List<Map<String, Object>> rows = lessonRepository.findLessonByIdAndUser(lessonId, uid);
-        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học");
-        return serializeLesson(rows.get(0));
+        Lesson lesson = lessonRepository.findByIdAndUserIdWithArticle(lessonId, uid)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học"));
+        return serializeLesson(lesson);
     }
 
     @Override
+    @Transactional
     public void deleteLesson(String uid, int lessonId) {
-        List<Map<String, Object>> rows = lessonRepository.findArticleIdByLessonAndUser(lessonId, uid);
-        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học");
-        lessonRepository.deleteArticleById(rows.get(0).get("article_id"));
+        Lesson lesson = lessonRepository.findByIdAndUserIdWithArticle(lessonId, uid)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học"));
+        articleRepository.delete(lesson.getArticle());
     }
 
     @Override
@@ -88,21 +129,14 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    @Transactional
     public List<Map<String, Object>> listRssSources(String uid) {
         dbInit.ensureUserSeeded(uid);
-        return lessonRepository.findRssSourcesByUser(uid).stream().map(r -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", r.get("id"));
-            m.put("name", r.get("name"));
-            m.put("url", r.get("url"));
-            m.put("description", r.get("description"));
-            m.put("category", r.get("category"));
-            m.put("auto_fetch", ((Number) r.get("auto_fetch")).intValue() != 0);
-            return m;
-        }).toList();
+        return rssSourceRepository.findByUserIdOrderByIdAsc(uid).stream().map(this::serializeRss).toList();
     }
 
     @Override
+    @Transactional
     public Map<String, Object> createRssSource(String uid, Map<String, Object> body) {
         String name = String.valueOf(body.getOrDefault("name", "")).trim();
         String url = String.valueOf(body.getOrDefault("url", "")).trim();
@@ -111,33 +145,41 @@ public class LessonServiceImpl implements LessonService {
         String desc = String.valueOf(body.getOrDefault("description", "")).trim();
         String cat = String.valueOf(body.getOrDefault("category", "Đời sống")).trim();
         boolean autoFetch = Boolean.TRUE.equals(body.get("auto_fetch"));
-        lessonRepository.insertRssSourceIgnore(uid, name, url, desc, cat, autoFetch, Instant.now().toString());
-        Map<String, Object> r = lessonRepository.findRssSourceByUserAndUrl(uid, url);
-        return Map.of(
-                "id", r.get("id"), "name", r.get("name"), "url", r.get("url"),
-                "description", r.get("description"), "category", r.get("category"),
-                "auto_fetch", ((Number) r.get("auto_fetch")).intValue() != 0
-        );
+
+        RssSource src = rssSourceRepository.findByUserIdAndUrl(uid, url).orElse(null);
+        if (src == null) {
+            src = new RssSource();
+            src.setUserId(uid);
+            src.setName(name);
+            src.setUrl(url);
+            src.setDescription(desc);
+            src.setCategory(cat);
+            src.setAutoFetch(autoFetch);
+            src.setCreatedAt(Instant.now().toString());
+            src = rssSourceRepository.save(src);
+        }
+        return serializeRss(src);
     }
 
     @Override
+    @Transactional
     public Map<String, Object> toggleRssSource(String uid, int id, Map<String, Object> body) {
         boolean autoFetch = Boolean.TRUE.equals(body.get("auto_fetch"));
-        lessonRepository.updateRssSourceAutoFetch(id, uid, autoFetch);
-        Map<String, Object> r = lessonRepository.findRssSourceByIdAndUser(id, uid);
-        return Map.of(
-                "id", r.get("id"), "name", r.get("name"), "url", r.get("url"),
-                "description", r.get("description"), "category", r.get("category"),
-                "auto_fetch", autoFetch
-        );
+        RssSource src = rssSourceRepository.findByIdAndUserId(id, uid)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy nguồn RSS."));
+        src.setAutoFetch(autoFetch);
+        src = rssSourceRepository.save(src);
+        return serializeRss(src);
     }
 
     @Override
+    @Transactional
     public void deleteRssSource(String uid, int id) {
-        lessonRepository.deleteRssSource(id, uid);
+        rssSourceRepository.deleteByIdAndUserId(id, uid);
     }
 
     @Override
+    @Transactional
     public Map<String, Object> ingestText(String uid, Map<String, Object> body) {
         String title = String.valueOf(body.getOrDefault("title", "Bài học mới")).trim();
         String rawText = String.valueOf(body.getOrDefault("raw_text", ""));
@@ -161,11 +203,12 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    @Transactional
     public Map<String, Object> ingestRss(String uid, Map<String, Object> body) {
         String feedUrl = String.valueOf(body.getOrDefault("feed_url", "")).trim();
         String sourceName = String.valueOf(body.getOrDefault("source_name", "RSS")).trim();
         int limit = Math.max(1, Math.min(5, body.get("limit") instanceof Number n ? n.intValue() : 1));
-        Set<String> existing = new HashSet<>(lessonRepository.findExistingArticleSourceUrls(uid));
+        Set<String> existing = new HashSet<>(articleRepository.findNonEmptySourceUrlsByUserId(uid));
         List<Map<String, Object>> arts = rssClient.fetchRssArticles(feedUrl, sourceName, limit, existing);
         if (arts.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không có bài mới nào từ nguồn RSS này.");
         List<Integer> ids = saveArticlesAsLessons(arts, true, uid);
@@ -173,18 +216,19 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    @Transactional
     public Map<String, Object> autoIngestRss(String uid, Map<String, Object> body) {
         int limit = (body != null && body.get("limit") instanceof Number n) ? Math.max(1, Math.min(5, n.intValue())) : 3;
-        List<Map<String, Object>> enabled = lessonRepository.findAutoFetchRssSourcesByUser(uid);
+        List<RssSource> enabled = rssSourceRepository.findByAutoFetchTrueAndUserIdOrderByIdAsc(uid);
         if (enabled.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Chưa có nguồn RSS nào được bật 'Nạp tự động'.");
-        Set<String> existing = new HashSet<>(lessonRepository.findExistingArticleSourceUrls(uid));
+        Set<String> existing = new HashSet<>(articleRepository.findNonEmptySourceUrlsByUserId(uid));
         List<Map<String, Object>> collected = new ArrayList<>();
         int checked = 0;
-        for (Map<String, Object> src : enabled) {
+        for (RssSource src : enabled) {
             if (collected.size() >= limit) break;
             checked++;
             try {
-                List<Map<String, Object>> got = rssClient.fetchRssArticles(String.valueOf(src.get("url")), String.valueOf(src.get("name")), 1, existing);
+                List<Map<String, Object>> got = rssClient.fetchRssArticles(src.getUrl(), src.getName(), 1, existing);
                 collected.addAll(got);
                 for (Map<String, Object> a : got) existing.add(String.valueOf(a.get("source_url")));
             } catch (Exception ignored) {}
@@ -194,59 +238,69 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    @Transactional
     public Map<String, Object> regenerateScaffold(String uid, int lessonId) throws Exception {
-        List<Map<String, Object>> rows = lessonRepository.findLessonForScaffold(lessonId, uid);
-        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học");
+        Lesson lesson = lessonRepository.findByIdAndUserIdWithArticle(lessonId, uid)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học"));
         Map<String, String> cfg = settingsService.getSettings(uid);
-        List<String> known = lessonRepository.findKnownVocabTerms(uid);
-        Map<String, Object> scaffold = llmClient.generateScaffolding(String.valueOf(rows.get(0).get("raw_text")), cfg, known);
+        List<String> known = findKnownVocabTerms(uid);
+        Map<String, Object> scaffold = llmClient.generateScaffolding(lesson.getArticle().getRawText(), cfg, known);
         @SuppressWarnings("unchecked")
         Map<String, Object> topic = (Map<String, Object>) scaffold.getOrDefault("topic_and_tone", Map.of());
-        lessonRepository.updateLessonScaffold(
-                lessonId,
-                String.valueOf(topic.getOrDefault("domain", "")),
-                String.valueOf(topic.getOrDefault("register", "casual")),
-                mapper.writeValueAsString(scaffold.getOrDefault("vocab_hints", List.of())),
-                mapper.writeValueAsString(scaffold.getOrDefault("grammar_hints", List.of()))
-        );
+        lesson.setTopicDomain(String.valueOf(topic.getOrDefault("domain", "")));
+        lesson.setTopicRegister(String.valueOf(topic.getOrDefault("register", "casual")));
+        lesson.setVocabHintsJson(mapper.writeValueAsString(scaffold.getOrDefault("vocab_hints", List.of())));
+        lesson.setGrammarHintsJson(mapper.writeValueAsString(scaffold.getOrDefault("grammar_hints", List.of())));
+        lessonRepository.save(lesson);
         return scaffold;
     }
 
     @Override
+    @Transactional
     public Map<String, Object> diagnoseRound1(String uid, int lessonId, Map<String, Object> body) throws Exception {
         String draft = String.valueOf(body.getOrDefault("user_translation", "")).trim();
         if (draft.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng nhập bản dịch nháp trước khi chấm.");
         if (draft.length() > 6000) throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "Bản dịch quá dài.");
-        List<Map<String, Object>> rows = lessonRepository.findLessonForAttempt(lessonId, uid);
-        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học");
-        Map<String, Object> row = rows.get(0);
+        Lesson lesson = lessonRepository.findByIdAndUserIdWithArticle(lessonId, uid)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học"));
         String targetSent = body.get("target_sentence") == null ? "" : String.valueOf(body.get("target_sentence")).trim();
-        String src = targetSent.isEmpty() ? String.valueOf(row.get("raw_text")) : targetSent;
-        List<Map<String, Object>> hints = readListOfMaps(String.valueOf(row.get("vocab_hints_json")));
+        String src = targetSent.isEmpty() ? lesson.getArticle().getRawText() : targetSent;
+        List<Map<String, Object>> hints = readListOfMaps(lesson.getVocabHintsJson());
         Map<String, String> cfg = settingsService.getSettings(uid);
         Map<String, Object> res = llmClient.diagnoseRound1(src, draft, hints, cfg);
 
         String now = Instant.now().toString();
         String mqmJson = mapper.writeValueAsString(res.getOrDefault("errors", List.of()));
         String scoreJson = mapper.writeValueAsString(Map.of("encouragement", String.valueOf(res.getOrDefault("encouragement", ""))));
-        lessonRepository.insertRound1Attempt(lessonId, draft, mqmJson, scoreJson, targetSent, now);
-        lessonRepository.updateLessonStatus(lessonId, "drafting");
+
+        Attempt att = new Attempt();
+        att.setLesson(lesson);
+        att.setRound(1);
+        att.setUserTranslation(draft);
+        att.setMqmErrorsJson(mqmJson);
+        att.setScoreSummaryJson(scoreJson);
+        att.setTargetSentence(targetSent);
+        att.setCreatedAt(now);
+        attemptRepository.save(att);
+
+        lesson.setStatus("drafting");
+        lessonRepository.save(lesson);
         studyLogService.recordStudyDay(uid, null);
-        supabaseClient.upsertAttempt(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, String.valueOf(row.get("title")), 1, draft, mqmJson, scoreJson, "", "", targetSent, now);
+        supabaseClient.upsertAttempt(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, lesson.getArticle().getTitle(), 1, draft, mqmJson, scoreJson, "", "", targetSent, now);
         return res;
     }
 
     @Override
     @SuppressWarnings("unchecked")
+    @Transactional
     public Map<String, Object> reviseRound2(String uid, int lessonId, Map<String, Object> body) throws Exception {
         String rev = String.valueOf(body.getOrDefault("user_translation", "")).trim();
         if (rev.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng nhập bản tự sửa trước khi nộp Lượt 2.");
-        List<Map<String, Object>> rows = lessonRepository.findLessonForAttempt(lessonId, uid);
-        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học");
-        Map<String, Object> row = rows.get(0);
+        Lesson lesson = lessonRepository.findByIdAndUserIdWithArticle(lessonId, uid)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học"));
         String targetSent = body.get("target_sentence") == null ? "" : String.valueOf(body.get("target_sentence")).trim();
-        String src = targetSent.isEmpty() ? String.valueOf(row.get("raw_text")) : targetSent;
-        List<Map<String, Object>> hints = readListOfMaps(String.valueOf(row.get("vocab_hints_json")));
+        String src = targetSent.isEmpty() ? lesson.getArticle().getRawText() : targetSent;
+        List<Map<String, Object>> hints = readListOfMaps(lesson.getVocabHintsJson());
         Map<String, String> cfg = settingsService.getSettings(uid);
 
         int revealed = body.get("revealed_hints_count") instanceof Number n ? Math.max(0, n.intValue()) : 0;
@@ -264,7 +318,19 @@ public class LessonServiceImpl implements LessonService {
         String polish = String.valueOf(res.getOrDefault("native_polish", ""));
         String ref = String.valueOf(res.getOrDefault("reference_translation", ""));
 
-        int attemptId = lessonRepository.insertRound2Attempt(lessonId, rev, mqmJson, scoreJson, polish, ref, targetSent, independence, revealed, now);
+        Attempt att = new Attempt();
+        att.setLesson(lesson);
+        att.setRound(2);
+        att.setUserTranslation(rev);
+        att.setMqmErrorsJson(mqmJson);
+        att.setScoreSummaryJson(scoreJson);
+        att.setNativePolish(polish);
+        att.setReferenceTranslation(ref);
+        att.setTargetSentence(targetSent);
+        att.setIndependenceScore(independence);
+        att.setRevealedHintsCount(revealed);
+        att.setCreatedAt(now);
+        att = attemptRepository.save(att);
 
         List<Map<String, Object>> savedCards = new ArrayList<>();
         List<Map<String, Object>> ankiCards = (List<Map<String, Object>>) res.getOrDefault("anki_cards", List.of());
@@ -273,9 +339,19 @@ public class LessonServiceImpl implements LessonService {
             String be = String.valueOf(c.getOrDefault("back_en", ""));
             String pos = String.valueOf(c.getOrDefault("pos", ""));
             String note = String.valueOf(c.getOrDefault("note", ""));
-            int cid = lessonRepository.insertFlashcard(uid, lessonId, fv, be, pos, note, now);
-            savedCards.add(Map.of("id", cid, "lesson_id", lessonId, "front_vi", fv, "back_en", be, "pos", pos, "note", note, "anki_synced", false));
-            supabaseClient.upsertFlashcard(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, String.valueOf(row.get("title")), fv, be, pos, note, false, now);
+            Flashcard card = new Flashcard();
+            card.setUserId(uid);
+            card.setLesson(lesson);
+            card.setFrontVi(fv);
+            card.setBackEn(be);
+            card.setPos(pos);
+            card.setNote(note);
+            card.setAnkiSynced(false);
+            card.setCreatedAt(now);
+            card = flashcardRepository.save(card);
+
+            savedCards.add(Map.of("id", card.getId(), "lesson_id", lessonId, "front_vi", fv, "back_en", be, "pos", pos, "note", note, "anki_synced", false));
+            supabaseClient.upsertFlashcard(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, lesson.getArticle().getTitle(), fv, be, pos, note, false, now);
         }
 
         boolean enqueued = false;
@@ -283,19 +359,36 @@ public class LessonServiceImpl implements LessonService {
         boolean hasMajor = remErrors.stream().anyMatch(e -> "major".equalsIgnoreCase(String.valueOf(e.get("severity"))));
         if (hasMajor && !src.isBlank()) {
             String sourceVi = src.length() > 400 ? src.substring(0, 400) : src;
-            lessonRepository.upsertRetranslationItem(
-                    uid, lessonId, String.valueOf(row.get("title")), sourceVi,
-                    rev, polish, mqmJson, nowDt.plus(3, ChronoUnit.DAYS).toString(), now
-            );
+            String dueAt = nowDt.plus(3, ChronoUnit.DAYS).toString();
+            RetranslationQueue rq = retranslationQueueRepository
+                    .findByUserIdAndLessonIdAndSourceVi(uid, lessonId, sourceVi)
+                    .orElse(null);
+            if (rq == null) {
+                rq = new RetranslationQueue();
+                rq.setUserId(uid);
+                rq.setLessonId(lessonId);
+                rq.setLessonTitle(lesson.getArticle().getTitle());
+                rq.setSourceVi(sourceVi);
+                rq.setOriginalErrorsJson(mqmJson);
+                rq.setCreatedAt(now);
+            }
+            rq.setOriginalTranslation(rev);
+            rq.setOriginalNativePolish(polish);
+            rq.setStage(0);
+            rq.setDueAt(dueAt);
+            rq.setCompleted(false);
+            rq.setUpdatedAt(now);
+            retranslationQueueRepository.save(rq);
             enqueued = true;
         }
 
-        lessonRepository.updateLessonStatus(lessonId, "completed");
+        lesson.setStatus("completed");
+        lessonRepository.save(lesson);
         studyLogService.recordStudyDay(uid, null);
-        supabaseClient.upsertAttempt(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, String.valueOf(row.get("title")), 2, rev, mqmJson, scoreJson, polish, ref, targetSent, now);
+        supabaseClient.upsertAttempt(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, lesson.getArticle().getTitle(), 2, rev, mqmJson, scoreJson, polish, ref, targetSent, now);
 
         res.put("saved_cards", savedCards);
-        res.put("attempt_id", attemptId);
+        res.put("attempt_id", att.getId());
         res.put("independence_score", independence);
         res.put("revealed_hints_count", revealed);
         res.put("enqueued_retranslation", enqueued);
@@ -303,28 +396,40 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> listReflections(String uid, int lessonId) {
-        return lessonRepository.findReflectionsByLesson(lessonId, uid)
+        return reflectionRepository.findByLessonIdAndUserIdOrderByIdDesc(lessonId, uid)
                 .stream().map(r -> Map.<String, Object>of(
-                        "id", r.get("id"),
-                        "lesson_id", r.get("lesson_id"),
-                        "attempt_id", r.get("attempt_id") == null ? 0 : r.get("attempt_id"),
-                        "selected_errors", readStringList(String.valueOf(r.get("selected_errors_json"))),
-                        "note", String.valueOf(r.get("note")),
-                        "created_at", String.valueOf(r.get("created_at"))
+                        "id", r.getId(),
+                        "lesson_id", lessonId,
+                        "attempt_id", r.getAttemptId() == null ? 0 : r.getAttemptId(),
+                        "selected_errors", readStringList(r.getSelectedErrorsJson()),
+                        "note", r.getNote(),
+                        "created_at", r.getCreatedAt()
                 )).toList();
     }
 
     @Override
+    @Transactional
     public Map<String, Object> createReflection(String uid, int lessonId, Map<String, Object> body) throws Exception {
         List<String> selected = body.get("selected_errors") instanceof List<?> l ? l.stream().map(String::valueOf).limit(5).toList() : List.of();
         String note = String.valueOf(body.getOrDefault("note", "")).trim();
         if (selected.isEmpty() && note.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Hãy chọn lỗi hoặc ghi 1 câu rút kinh nghiệm.");
+        Lesson lesson = lessonRepository.findByIdAndUserIdWithArticle(lessonId, uid)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học"));
         Integer attemptId = body.get("attempt_id") instanceof Number n ? n.intValue() : null;
         String now = Instant.now().toString();
-        int id = lessonRepository.insertReflection(uid, lessonId, attemptId, mapper.writeValueAsString(selected), note, now);
+        LessonReflection ref = new LessonReflection();
+        ref.setUserId(uid);
+        ref.setLesson(lesson);
+        ref.setAttemptId(attemptId);
+        ref.setSelectedErrorsJson(mapper.writeValueAsString(selected));
+        ref.setNote(note);
+        ref.setCreatedAt(now);
+        ref = reflectionRepository.save(ref);
+
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("id", id);
+        out.put("id", ref.getId());
         out.put("lesson_id", lessonId);
         out.put("attempt_id", attemptId);
         out.put("selected_errors", selected);
@@ -335,65 +440,91 @@ public class LessonServiceImpl implements LessonService {
 
     private List<Integer> saveArticlesAsLessons(List<Map<String, Object>> articles, boolean autoScaffold, String uid) {
         Map<String, String> cfg = settingsService.getSettings(uid);
-        List<String> known = lessonRepository.findKnownVocabTerms(uid);
+        List<String> known = findKnownVocabTerms(uid);
         String now = Instant.now().toString();
         List<Integer> ids = new ArrayList<>();
         for (Map<String, Object> art : articles) {
-            int articleId = lessonRepository.insertArticle(
-                    uid, art.get("title"), art.get("source_name"), art.get("source_url"),
-                    art.get("author"), art.get("raw_text"), art.get("word_count"), now
-            );
-            Map<String, Object> sc = autoScaffold ? llmClient.generateScaffolding(String.valueOf(art.get("raw_text")), cfg, known) : Map.of();
+            Article a = new Article();
+            a.setUserId(uid);
+            a.setTitle(String.valueOf(art.get("title")));
+            a.setSourceName(String.valueOf(art.get("source_name")));
+            a.setSourceUrl(String.valueOf(art.get("source_url")));
+            a.setAuthor(String.valueOf(art.get("author")));
+            a.setRawText(String.valueOf(art.get("raw_text")));
+            a.setWordCount(((Number) art.get("word_count")).intValue());
+            a.setCoverKey("");
+            a.setCreatedAt(now);
+            a = articleRepository.save(a);
+
+            Map<String, Object> sc = autoScaffold ? llmClient.generateScaffolding(a.getRawText(), cfg, known) : Map.of();
             @SuppressWarnings("unchecked")
             Map<String, Object> topic = (Map<String, Object>) sc.getOrDefault("topic_and_tone", Map.of());
             try {
-                ids.add(lessonRepository.insertLesson(
-                        articleId,
-                        String.valueOf(topic.getOrDefault("domain", "")),
-                        String.valueOf(topic.getOrDefault("register", "casual")),
-                        mapper.writeValueAsString(sc.getOrDefault("vocab_hints", List.of())),
-                        mapper.writeValueAsString(sc.getOrDefault("grammar_hints", List.of())),
-                        now
-                ));
+                Lesson l = new Lesson();
+                l.setArticle(a);
+                l.setTopicDomain(String.valueOf(topic.getOrDefault("domain", "")));
+                l.setTopicRegister(String.valueOf(topic.getOrDefault("register", "casual")));
+                l.setVocabHintsJson(mapper.writeValueAsString(sc.getOrDefault("vocab_hints", List.of())));
+                l.setGrammarHintsJson(mapper.writeValueAsString(sc.getOrDefault("grammar_hints", List.of())));
+                l.setStatus("new");
+                l.setCreatedAt(now);
+                l = lessonRepository.save(l);
+                ids.add(l.getId());
             } catch (Exception ignored) {}
         }
         return ids;
     }
 
-    private Map<String, Object> serializeLesson(Map<String, Object> row) {
-        int lid = ((Number) row.get("id")).intValue();
-        List<Map<String, Object>> attempts = lessonRepository.findAttemptsByLesson(lid)
-                .stream().map(a -> {
+    private List<String> findKnownVocabTerms(String uid) {
+        return knownVocabRepository.findByUserIdOrderByIdDesc(uid, PageRequest.of(0, 80))
+                .stream().map(KnownVocab::getTermEn).toList();
+    }
+
+    private Map<String, Object> serializeRss(RssSource r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getId());
+        m.put("name", r.getName());
+        m.put("url", r.getUrl());
+        m.put("description", r.getDescription());
+        m.put("category", r.getCategory());
+        m.put("auto_fetch", r.isAutoFetch());
+        return m;
+    }
+
+    private Map<String, Object> serializeLesson(Lesson lesson) {
+        Article a = lesson.getArticle();
+        List<Map<String, Object>> attempts = attemptRepository.findByLessonIdOrderByIdAsc(lesson.getId())
+                .stream().map(att -> {
                     Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("id", a.get("id"));
-                    m.put("round", a.get("round"));
-                    m.put("user_translation", String.valueOf(a.getOrDefault("user_translation", "")));
-                    m.put("mqm_errors", readListOfMaps(String.valueOf(a.getOrDefault("mqm_errors_json", "[]"))));
-                    m.put("score_summary", readMap(String.valueOf(a.getOrDefault("score_summary_json", "{}"))));
-                    m.put("native_polish", String.valueOf(a.getOrDefault("native_polish", "")));
-                    m.put("reference_translation", String.valueOf(a.getOrDefault("reference_translation", "")));
-                    m.put("target_sentence", String.valueOf(a.getOrDefault("target_sentence", "")));
-                    m.put("independence_score", a.get("independence_score") == null ? 100 : a.get("independence_score"));
-                    m.put("revealed_hints_count", a.get("revealed_hints_count") == null ? 0 : a.get("revealed_hints_count"));
-                    m.put("created_at", String.valueOf(a.getOrDefault("created_at", "")));
+                    m.put("id", att.getId());
+                    m.put("round", att.getRound());
+                    m.put("user_translation", att.getUserTranslation());
+                    m.put("mqm_errors", readListOfMaps(att.getMqmErrorsJson()));
+                    m.put("score_summary", readMap(att.getScoreSummaryJson()));
+                    m.put("native_polish", att.getNativePolish());
+                    m.put("reference_translation", att.getReferenceTranslation());
+                    m.put("target_sentence", att.getTargetSentence());
+                    m.put("independence_score", att.getIndependenceScore() == null ? 100 : att.getIndependenceScore());
+                    m.put("revealed_hints_count", att.getRevealedHintsCount());
+                    m.put("created_at", att.getCreatedAt());
                     return m;
                 }).toList();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("id", lid);
-        out.put("article_id", row.get("article_id"));
-        out.put("title", row.get("title"));
+        out.put("id", lesson.getId());
+        out.put("article_id", a.getId());
+        out.put("title", a.getTitle());
         out.put("cover_url", null);
-        out.put("source_name", row.get("source_name"));
-        out.put("source_url", row.get("source_url"));
-        out.put("author", row.get("author"));
-        out.put("raw_text", row.get("raw_text"));
-        out.put("word_count", row.get("word_count"));
-        out.put("topic_domain", row.get("topic_domain"));
-        out.put("topic_register", row.get("topic_register"));
-        out.put("vocab_hints", readListOfMaps(String.valueOf(row.getOrDefault("vocab_hints_json", "[]"))));
-        out.put("grammar_hints", readListOfMaps(String.valueOf(row.getOrDefault("grammar_hints_json", "[]"))));
-        out.put("status", row.get("status"));
-        out.put("created_at", row.get("created_at"));
+        out.put("source_name", a.getSourceName());
+        out.put("source_url", a.getSourceUrl());
+        out.put("author", a.getAuthor());
+        out.put("raw_text", a.getRawText());
+        out.put("word_count", a.getWordCount());
+        out.put("topic_domain", lesson.getTopicDomain());
+        out.put("topic_register", lesson.getTopicRegister());
+        out.put("vocab_hints", readListOfMaps(lesson.getVocabHintsJson()));
+        out.put("grammar_hints", readListOfMaps(lesson.getGrammarHintsJson()));
+        out.put("status", lesson.getStatus());
+        out.put("created_at", lesson.getCreatedAt());
         out.put("attempts", attempts);
         return out;
     }

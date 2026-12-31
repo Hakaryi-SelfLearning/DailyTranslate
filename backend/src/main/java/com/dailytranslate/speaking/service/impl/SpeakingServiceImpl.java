@@ -6,19 +6,21 @@ import com.dailytranslate.settings.client.LlmClient;
 import com.dailytranslate.settings.client.SupabaseClient;
 import com.dailytranslate.settings.service.CloudHydrationService;
 import com.dailytranslate.settings.service.SettingsService;
-import com.dailytranslate.speaking.repository.SpeakingRepository;
+import com.dailytranslate.speaking.entity.SpeakingSession;
+import com.dailytranslate.speaking.repository.SpeakingSessionRepository;
 import com.dailytranslate.speaking.service.SpeakingService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.*;
 
 @Service
 public class SpeakingServiceImpl implements SpeakingService {
-    private final SpeakingRepository speakingRepository;
+    private final SpeakingSessionRepository speakingSessionRepository;
     private final ObjectMapper mapper;
     private final SettingsService settingsService;
     private final LlmClient llmClient;
@@ -27,7 +29,7 @@ public class SpeakingServiceImpl implements SpeakingService {
     private final CloudHydrationService cloudHydrationService;
 
     public SpeakingServiceImpl(
-            SpeakingRepository speakingRepository,
+            SpeakingSessionRepository speakingSessionRepository,
             ObjectMapper mapper,
             SettingsService settingsService,
             LlmClient llmClient,
@@ -35,7 +37,7 @@ public class SpeakingServiceImpl implements SpeakingService {
             SupabaseClient supabaseClient,
             CloudHydrationService cloudHydrationService
     ) {
-        this.speakingRepository = speakingRepository;
+        this.speakingSessionRepository = speakingSessionRepository;
         this.mapper = mapper;
         this.settingsService = settingsService;
         this.llmClient = llmClient;
@@ -70,12 +72,15 @@ public class SpeakingServiceImpl implements SpeakingService {
     }
 
     @Override
+    @Transactional
     public List<Map<String, Object>> listSessions(String uid) {
         cloudHydrationService.hydrateSpeakingSessions(uid);
-        return speakingRepository.findSessionsByUser(uid).stream().map(this::serializeSession).toList();
+        return speakingSessionRepository.findTop30ByUserIdOrderByUpdatedAtDesc(uid)
+                .stream().map(this::serializeSession).toList();
     }
 
     @Override
+    @Transactional
     public Map<String, Object> startSession(String uid, Map<String, Object> body) throws Exception {
         String topic = String.valueOf(body.getOrDefault("topic", "Giao tiếp hằng ngày")).trim();
         String level = String.valueOf(body.getOrDefault("level", "A2-B1")).trim();
@@ -90,31 +95,43 @@ public class SpeakingServiceImpl implements SpeakingService {
                 "vi_hint", "Chào bạn! Hãy chia sẻ ngắn gọn về ngày hôm nay của bạn nhé.",
                 "created_at", now
         );
-        speakingRepository.insertSession(sid, uid, topic, level, interval, mapper.writeValueAsString(List.of(greet)), now);
-        Map<String, Object> row = speakingRepository.findSessionById(sid);
+        SpeakingSession session = new SpeakingSession();
+        session.setId(sid);
+        session.setUserId(uid);
+        session.setTopic(topic);
+        session.setLevel(level);
+        session.setEvalInterval(interval);
+        session.setTurnsCount(0);
+        session.setMessagesJson(mapper.writeValueAsString(List.of(greet)));
+        session.setEvaluationsJson("[]");
+        session.setCreatedAt(now);
+        session.setUpdatedAt(now);
+        session = speakingSessionRepository.save(session);
+
         Map<String, String> cfg = settingsService.getSettings(uid);
-        supabaseClient.upsertSpeakingSession(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, row);
-        return serializeSession(row);
+        supabaseClient.upsertSpeakingSession(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, toCloudMap(session));
+        return serializeSession(session);
     }
 
     @Override
+    @Transactional
     public Map<String, Object> submitTurn(String uid, Map<String, String> body) throws Exception {
         String sid = body.getOrDefault("session_id", "").trim();
         String userMsg = body.getOrDefault("user_message", "").trim();
         if (userMsg.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng nhập hoặc nói câu trả lời.");
-        List<Map<String, Object>> rows = speakingRepository.findSessionByIdAndUser(sid, uid);
-        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy buổi luyện nói.");
-        Map<String, Object> row = rows.get(0);
-        List<Map<String, Object>> messages = new ArrayList<>(readList(String.valueOf(row.get("messages_json"))));
-        List<Map<String, Object>> evals = new ArrayList<>(readList(String.valueOf(row.get("evaluations_json"))));
-        int turns = ((Number) row.get("turns_count")).intValue() + 1;
-        int interval = ((Number) row.get("eval_interval")).intValue();
+        SpeakingSession session = speakingSessionRepository.findByIdAndUserId(sid, uid)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy buổi luyện nói."));
+
+        List<Map<String, Object>> messages = new ArrayList<>(readList(session.getMessagesJson()));
+        List<Map<String, Object>> evals = new ArrayList<>(readList(session.getEvaluationsJson()));
+        int turns = session.getTurnsCount() + 1;
+        int interval = session.getEvalInterval();
         String now = Instant.now().toString();
         String userMsgId = "m_" + UUID.randomUUID().toString().substring(0, 8);
         messages.add(Map.of("id", userMsgId, "role", "user", "text", userMsg, "created_at", now));
 
         Map<String, String> cfg = settingsService.getSettings(uid);
-        Map<String, Object> aiRes = llmClient.speakingReply(String.valueOf(row.get("topic")), String.valueOf(row.get("level")), userMsg, messages, cfg);
+        Map<String, Object> aiRes = llmClient.speakingReply(session.getTopic(), session.getLevel(), userMsg, messages, cfg);
         Map<String, Object> aiMsg = Map.of(
                 "id", "m_" + UUID.randomUUID().toString().substring(0, 8),
                 "role", "ai",
@@ -128,7 +145,7 @@ public class SpeakingServiceImpl implements SpeakingService {
         if (turns % interval == 0) {
             List<String> userTurns = messages.stream().filter(m -> "user".equals(m.get("role"))).map(m -> String.valueOf(m.get("text"))).toList();
             List<String> recent = userTurns.subList(Math.max(0, userTurns.size() - interval), userTurns.size());
-            Map<String, Object> evData = new LinkedHashMap<>(llmClient.speakingEval(String.valueOf(row.get("topic")), String.valueOf(row.get("level")), recent, cfg));
+            Map<String, Object> evData = new LinkedHashMap<>(llmClient.speakingEval(session.getTopic(), session.getLevel(), recent, cfg));
             evData.put("id", "ev_" + UUID.randomUUID().toString().substring(0, 8));
             evData.put("after_turn", turns);
             evData.put("batch_size", recent.size());
@@ -138,36 +155,55 @@ public class SpeakingServiceImpl implements SpeakingService {
             newEval = evData;
         }
 
-        speakingRepository.updateSessionTurn(sid, uid, turns, mapper.writeValueAsString(messages), mapper.writeValueAsString(evals), now);
+        session.setTurnsCount(turns);
+        session.setMessagesJson(mapper.writeValueAsString(messages));
+        session.setEvaluationsJson(mapper.writeValueAsString(evals));
+        session.setUpdatedAt(now);
+        session = speakingSessionRepository.save(session);
+
         studyLogService.recordStudyDay(uid, null);
-        Map<String, Object> updated = speakingRepository.findSessionById(sid);
-        supabaseClient.upsertSpeakingSession(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, updated);
+        supabaseClient.upsertSpeakingSession(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, toCloudMap(session));
 
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("session", serializeSession(updated));
+        out.put("session", serializeSession(session));
         out.put("ai_message", aiMsg);
         out.put("evaluation", newEval);
         return out;
     }
 
     @Override
+    @Transactional
     public void deleteSession(String uid, String sessionId) {
-        speakingRepository.deleteSession(sessionId, uid);
+        speakingSessionRepository.deleteByIdAndUserId(sessionId, uid);
         Map<String, String> cfg = settingsService.getSettings(uid);
         supabaseClient.deleteSpeakingSession(cfg.get("supabase_url"), cfg.get("supabase_key"), uid, sessionId);
     }
 
-    private Map<String, Object> serializeSession(Map<String, Object> r) {
+    private Map<String, Object> toCloudMap(SpeakingSession s) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", s.getId());
+        m.put("topic", s.getTopic());
+        m.put("level", s.getLevel());
+        m.put("eval_interval", s.getEvalInterval());
+        m.put("turns_count", s.getTurnsCount());
+        m.put("messages_json", s.getMessagesJson());
+        m.put("evaluations_json", s.getEvaluationsJson());
+        m.put("created_at", s.getCreatedAt());
+        m.put("updated_at", s.getUpdatedAt());
+        return m;
+    }
+
+    private Map<String, Object> serializeSession(SpeakingSession s) {
         return Map.of(
-                "id", r.get("id"),
-                "topic", r.get("topic"),
-                "level", r.get("level"),
-                "eval_interval", r.get("eval_interval"),
-                "turns_count", r.get("turns_count"),
-                "messages", readList(String.valueOf(r.get("messages_json"))),
-                "evaluations", readList(String.valueOf(r.get("evaluations_json"))),
-                "created_at", r.get("created_at"),
-                "updated_at", r.get("updated_at")
+                "id", s.getId(),
+                "topic", s.getTopic(),
+                "level", s.getLevel(),
+                "eval_interval", s.getEvalInterval(),
+                "turns_count", s.getTurnsCount(),
+                "messages", readList(s.getMessagesJson()),
+                "evaluations", readList(s.getEvaluationsJson()),
+                "created_at", s.getCreatedAt(),
+                "updated_at", s.getUpdatedAt()
         );
     }
 

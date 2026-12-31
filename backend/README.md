@@ -1,6 +1,6 @@
-# DailyTranslate Backend — Java 21 & Spring Boot 3.4 (Feature-First)
+# DailyTranslate Backend — Java 21, Spring Boot 3.4 & PostgreSQL (JPA)
 
-Bản backend viết bằng **Java 21 + Spring Boot 3.4 + Spring JDBC (`JdbcTemplate`) + SQLite**, tổ chức theo kiến trúc **Package-by-Feature / Feature-First**, tương thích 100% API & database schema với frontend React. (Bản Python FastAPI cũ đã được lưu trữ trong lịch sử Git.)
+Backend viết bằng **Java 21 + Spring Boot 3.4 + Spring Data JPA (`@Entity` + `JpaRepository`) + PostgreSQL** (test tự động dùng H2 ở chế độ `MODE=PostgreSQL`), tổ chức theo kiến trúc **Package-by-Feature / Feature-First**, tương thích 100% API với frontend React.
 
 ## Cấu trúc thư mục (Package-by-Feature)
 
@@ -11,81 +11,93 @@ backend/
 ├── Dockerfile                             # Multi-stage JDK 21 -> JRE 21 Alpine
 └── src/
     ├── main/java/com/dailytranslate/
-    │   ├── DailyTranslateApplication.java # Entry point + bootstrap admin env runner
+    │   ├── DailyTranslateApplication.java # Entry point + startup bootstrap/seed runner
+    │   ├── DatabaseInitializer.java       # Seed dữ liệu mặc định, bài mẫu & admin_seed.json
     │   ├── common/                        # Shared Kernel (KHÔNG import feature nào)
-    │   │   ├── config/                    # CorsConfig, DatabaseConfig, DatabaseInitializer, DbHelper
+    │   │   ├── config/                    # CorsConfig, DatabaseConfig (ObjectMapper)
     │   │   ├── exception/                 # ApiException, GlobalExceptionHandler
     │   │   └── security/                  # RequestContext, RateLimitFilter, SecurityHeadersFilter, SsrfGuard
     │   ├── health/                        # /api/health, /api/public/lessons*, /api/sitemap.xml
     │   │   ├── controller/                # HealthController
-    │   │   ├── repository/                # PublicLessonRepository
     │   │   └── service/ (+ impl/)         # PublicLessonService / PublicLessonServiceImpl
     │   ├── auth/                          # /api/auth/* + AuthAndGuestFilter
     │   │   ├── controller/                # AuthController
     │   │   ├── dto/                       # Record DTOs (Register/Login/Recover/Refresh)
-    │   │   ├── repository/                # AuthRepository
+    │   │   ├── entity/                    # LocalUser, LocalSession
+    │   │   ├── repository/                # LocalUserRepository, LocalSessionRepository
     │   │   ├── security/                  # AuthAndGuestFilter
     │   │   └── service/ (+ impl/)         # AuthService / AuthServiceImpl
-    │   ├── settings/                      # /api/settings, /api/supabase/status + External Clients dùng chung
+    │   ├── settings/                      # /api/settings, /api/supabase/status + External Clients
     │   │   ├── client/                    # LlmClient, SupabaseClient
     │   │   ├── controller/                # SettingsController
-    │   │   ├── repository/                # SettingsRepository
-    │   │   └── service/ (+ impl/)         # SettingsService / SettingsServiceImpl
+    │   │   ├── entity/                    # GlobalSetting, UserSetting, UserSettingId
+    │   │   ├── repository/                # GlobalSettingRepository, UserSettingRepository
+    │   │   └── service/ (+ impl/)         # SettingsService, CloudHydrationService
     │   ├── lesson/                        # /api/lessons*, /api/rss/sources*, /api/ingest/*
     │   │   ├── client/                    # RssClient
     │   │   ├── controller/                # LessonController
-    │   │   ├── repository/                # LessonRepository
+    │   │   ├── entity/                    # Article, Lesson, Attempt, RssSource, LessonReflection
+    │   │   ├── repository/                # Article/Lesson/Attempt/RssSource/LessonReflectionRepository
     │   │   └── service/ (+ impl/)         # LessonService, VietnameseChunkerService
     │   ├── flashcard/                     # /api/flashcards*, /api/anki/*, /api/known-vocab*
     │   │   ├── client/                    # AnkiClient
     │   │   ├── controller/                # FlashcardController
-    │   │   ├── repository/                # FlashcardRepository
+    │   │   ├── entity/                    # Flashcard, KnownVocab
+    │   │   ├── repository/                # FlashcardRepository, KnownVocabRepository
     │   │   └── service/ (+ impl/)         # FlashcardService / FlashcardServiceImpl
     │   ├── speaking/                      # /api/translate, /api/vocab/explain, /api/speaking/*
     │   │   ├── controller/                # SpeakingController
-    │   │   ├── repository/                # SpeakingRepository
+    │   │   ├── entity/                    # SpeakingSession
+    │   │   ├── repository/                # SpeakingSessionRepository
     │   │   └── service/ (+ impl/)         # SpeakingService / SpeakingServiceImpl
     │   └── analytics/                     # /api/streak*, /api/analytics*, /api/drills/*, /api/retranslation/*, /api/profile
     │       ├── controller/                # AnalyticsController
-    │       ├── repository/                # AnalyticsRepository
+    │       ├── entity/                    # StudyLog, UserStudyLog(+Id), UserProfile, UserAchievement, ErrorPatternCache, RetranslationQueue
+    │       ├── repository/                # 6 JpaRepository interfaces tương ứng
     │       └── service/ (+ impl/)         # AnalyticsService, StudyLogService, AchievementsService
-    └── test/java/com/dailytranslate/      # Phản chiếu đúng cấu trúc src/main/java/
-        ├── health/HealthControllerIntegrationTest.java
-        ├── auth/AuthControllerIntegrationTest.java
-        ├── flashcard/FlashcardControllerIntegrationTest.java
-        └── analytics/AnalyticsControllerIntegrationTest.java
+    └── test/
+        ├── resources/application-test.properties # H2 in-memory PostgreSQL mode
+        └── java/com/dailytranslate/
+            ├── health/HealthControllerIntegrationTest.java
+            ├── auth/AuthControllerIntegrationTest.java
+            ├── flashcard/FlashcardControllerIntegrationTest.java
+            └── analytics/AnalyticsControllerIntegrationTest.java
 ```
 
 ## Quy tắc phụ thuộc (Dependency Rules)
 
 ```text
-controller  ──▶  service (interface)  ◀──  service/impl  ──▶  repository / client
+controller  ──▶  service (interface)  ◀──  service/impl  ──▶  repository (JpaRepository) / client
      │                                          │
      ▼                                          ▼
-    dto                                common / other service interface
+    dto                                entity / common / other service interface
 ```
 
-- `controller/` giữ mỏng (thin): **không** inject `JdbcTemplate` hay `*Repository` trực tiếp.
-- `repository/` chứa toàn bộ SQLite query (`JdbcTemplate`).
+- `controller/` giữ mỏng (thin): **không** inject `*Repository` trực tiếp.
+- `repository/` là các interface kế thừa `JpaRepository<Entity, ID>` dùng Derived Query Methods và JPQL (`JOIN FETCH` để tránh N+1 query với `open-in-view=false`).
+- `entity/` map trực tiếp xuống bảng PostgreSQL (`@Column(columnDefinition = "TEXT")` cho cột văn bản/JSON, **không** dùng `@Lob`).
 - `client/` cô lập mọi HTTP call ra dịch vụ bên ngoài (`LlmClient`, `SupabaseClient`, `RssClient`, `AnkiClient`).
 - `common/` **không** import bất kỳ package `<feature>` nào.
-- Không có circular dependency giữa các feature.
+
+## Biến môi trường PostgreSQL (Local Docker & Render/Supabase)
+
+- **Local (`docker-compose.yml`):** Tự khởi động container `postgres:16-alpine` và truyền `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` vào backend.
+- **Production (Render + Supabase PostgreSQL):** Dùng **Session Pooler** (cổng `5432`) kèm `?prepareThreshold=0&sslmode=require`:
+  ```env
+  SPRING_DATASOURCE_URL=jdbc:postgresql://aws-0-<region>.pooler.supabase.com:5432/postgres?prepareThreshold=0&sslmode=require
+  SPRING_DATASOURCE_USERNAME=postgres.<project_ref>
+  SPRING_DATASOURCE_PASSWORD=<your_db_password>
+  ```
 
 ## Cách chạy trên Windows (chỉ cần JDK 21)
 
 ```powershell
 cd backend
 
-# Chạy toàn bộ integration test theo từng feature
+# Chạy toàn bộ integration test (H2 PostgreSQL mode)
 .\mvnw.cmd test
 
-# Chạy server tại http://localhost:8000
-.\mvnw.cmd spring-boot:run
+# Chạy với Docker PostgreSQL ở local
+cd ..
+docker compose up -d --build
 ```
-
-## 4 lớp bảo mật OWASP đã tích hợp sẵn
-
-1. **SSRF Protection (`SsrfGuard` + `RssClient`):** Chỉ cho phép `http://`/`https://`, phân giải DNS chặn loopback/private/link-local/metadata, tắt tự động redirect, giới hạn 2MB và dùng Jsoup XML parser chống XXE.
-2. **Rate Limiting (`RateLimitFilter`):** Giới hạn 15 request/phút/IP cho `/api/auth/*` và 30 request/phút/IP cho các endpoint LLM & RSS.
-3. **Security Headers & CORS chặt (`SecurityHeadersFilter`, `CorsConfig`):** Gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` cho route nhạy cảm.
-4. **Global Error Handling (`GlobalExceptionHandler`):** Không bao giờ trả stack trace hay chi tiết SQL ra client; đồng bộ định dạng `{"detail": "..."}` với frontend.

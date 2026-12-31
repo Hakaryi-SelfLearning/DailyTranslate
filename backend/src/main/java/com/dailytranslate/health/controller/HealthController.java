@@ -20,7 +20,7 @@ public class HealthController {
 
     @GetMapping("/api/health")
     public Map<String, String> health() {
-        return Map.of("status", "ok", "runtime", "java-spring-boot");
+        return Map.of("status", "ok", "runtime", "java-spring-boot", "database", "postgresql-jpa");
     }
 
     @GetMapping("/api/public/lessons")

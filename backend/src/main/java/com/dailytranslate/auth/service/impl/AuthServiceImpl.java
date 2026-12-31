@@ -1,14 +1,18 @@
 package com.dailytranslate.auth.service.impl;
 
-import com.dailytranslate.auth.repository.AuthRepository;
+import com.dailytranslate.DatabaseInitializer;
+import com.dailytranslate.auth.entity.LocalSession;
+import com.dailytranslate.auth.entity.LocalUser;
+import com.dailytranslate.auth.repository.LocalSessionRepository;
+import com.dailytranslate.auth.repository.LocalUserRepository;
 import com.dailytranslate.auth.service.AuthService;
-import com.dailytranslate.common.config.DatabaseInitializer;
 import com.dailytranslate.common.exception.ApiException;
 import com.dailytranslate.settings.service.SettingsService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -26,7 +30,8 @@ import java.util.*;
 
 @Service
 public class AuthServiceImpl implements AuthService {
-    private final AuthRepository authRepository;
+    private final LocalUserRepository localUserRepository;
+    private final LocalSessionRepository localSessionRepository;
     private final SettingsService settingsService;
     private final DatabaseInitializer dbInit;
     private final ObjectMapper mapper;
@@ -36,12 +41,14 @@ public class AuthServiceImpl implements AuthService {
     private final SecureRandom random = new SecureRandom();
 
     public AuthServiceImpl(
-            AuthRepository authRepository,
+            LocalUserRepository localUserRepository,
+            LocalSessionRepository localSessionRepository,
             SettingsService settingsService,
             DatabaseInitializer dbInit,
             ObjectMapper mapper
     ) {
-        this.authRepository = authRepository;
+        this.localUserRepository = localUserRepository;
+        this.localSessionRepository = localSessionRepository;
         this.settingsService = settingsService;
         this.dbInit = dbInit;
         this.mapper = mapper;
@@ -66,6 +73,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @SuppressWarnings("unchecked")
+    @Transactional
     public Map<String, Object> login(String email, String password) {
         String cleanEmail = email == null ? "" : email.trim();
         String pwd = password == null ? "" : password;
@@ -140,24 +148,25 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
     public Map<String, Object> loginLocal(String identifier, String password) {
         String id = identifier == null ? "" : identifier.trim();
-        List<Map<String, Object>> rows = authRepository.findLocalUserByIdentifier(id);
-        if (rows.isEmpty()) return null;
-        Map<String, Object> row = rows.get(0);
-        if (!verifyPassword(password, String.valueOf(row.get("password_hash")))) {
+        Optional<LocalUser> found = localUserRepository.findFirstByUsernameIgnoreCaseOrEmailIgnoreCase(id, id);
+        if (found.isEmpty()) return null;
+        LocalUser userEntity = found.get();
+        if (!verifyPassword(password, userEntity.getPasswordHash())) {
             return null;
         }
-        String userId = String.valueOf(row.get("id"));
         String accessToken = randomToken(LOCAL_TOKEN_PREFIX);
         String refreshToken = randomToken(LOCAL_REFRESH_PREFIX);
         Instant now = Instant.now();
         String expiresAt = now.plus(30, ChronoUnit.DAYS).toString();
-        authRepository.insertLocalSession(sha256Hex(accessToken), userId, expiresAt, now.toString());
+        localSessionRepository.save(new LocalSession(sha256Hex(accessToken), userEntity, expiresAt, now.toString()));
+
         Map<String, String> user = Map.of(
-                "id", userId,
-                "email", String.valueOf(row.get("email")),
-                "full_name", String.valueOf(row.get("full_name"))
+                "id", userEntity.getId(),
+                "email", userEntity.getEmail(),
+                "full_name", userEntity.getFullName()
         );
         return Map.of(
                 "user", user,
@@ -168,37 +177,53 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, String> verifyLocalToken(String token) {
-        List<Map<String, Object>> rows = authRepository.findSessionWithUser(sha256Hex(token));
-        if (rows.isEmpty()) return null;
-        Map<String, Object> row = rows.get(0);
+        Optional<LocalSession> found = localSessionRepository.findByTokenHashWithUser(sha256Hex(token));
+        if (found.isEmpty()) return null;
+        LocalSession session = found.get();
         try {
-            if (Instant.parse(String.valueOf(row.get("expires_at"))).isBefore(Instant.now())) {
+            if (Instant.parse(session.getExpiresAt()).isBefore(Instant.now())) {
                 return null;
             }
         } catch (Exception ignored) {
             return null;
         }
+        LocalUser u = session.getUser();
         return Map.of(
-                "id", String.valueOf(row.get("id")),
-                "email", String.valueOf(row.get("email")),
-                "full_name", String.valueOf(row.get("full_name"))
+                "id", u.getId(),
+                "email", u.getEmail(),
+                "full_name", u.getFullName()
         );
     }
 
     @Override
+    @Transactional
     public void revokeLocalToken(String token) {
         if (token != null && token.startsWith(LOCAL_TOKEN_PREFIX)) {
-            authRepository.deleteSessionByTokenHash(sha256Hex(token));
+            localSessionRepository.deleteById(sha256Hex(token));
         }
     }
 
     @Override
+    @Transactional
     public void upsertLocalUser(String userId, String username, String password, String fullName, String email, String role) {
-        authRepository.upsertLocalUser(userId, username, email, fullName, hashPassword(password), role, Instant.now().toString());
+        LocalUser user = localUserRepository.findById(userId).orElse(null);
+        String hashed = hashPassword(password);
+        if (user == null) {
+            user = new LocalUser(userId, username, email, fullName, hashed, role, Instant.now().toString());
+        } else {
+            user.setUsername(username);
+            user.setEmail(email);
+            user.setFullName(fullName);
+            user.setPasswordHash(hashed);
+            user.setRole(role);
+        }
+        localUserRepository.save(user);
     }
 
     @Override
+    @Transactional
     public boolean bootstrapAdminFromEnv() {
         return bootstrapAdminFromEnv(
                 "local-admin",
@@ -210,6 +235,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
     public boolean bootstrapAdminFromEnv(String userId, String username, String password, String email, String fullName) {
         if (password == null || password.isBlank()) {
             return false;
@@ -218,13 +244,13 @@ public class AuthServiceImpl implements AuthService {
         String cleanEmail = (email == null || email.isBlank()) ? "admin@dailytranslate.local" : email.trim();
         String cleanFullName = (fullName == null || fullName.isBlank()) ? "Admin" : fullName.trim();
 
-        List<Map<String, Object>> existing = authRepository.findLocalUserById(userId);
-        if (!existing.isEmpty()) {
-            Map<String, Object> row = existing.get(0);
-            if (cleanUsername.equals(String.valueOf(row.get("username")))
-                    && cleanEmail.equals(String.valueOf(row.get("email")))
-                    && cleanFullName.equals(String.valueOf(row.get("full_name")))
-                    && verifyPassword(password, String.valueOf(row.get("password_hash")))) {
+        Optional<LocalUser> existing = localUserRepository.findById(userId);
+        if (existing.isPresent()) {
+            LocalUser row = existing.get();
+            if (cleanUsername.equals(row.getUsername())
+                    && cleanEmail.equals(row.getEmail())
+                    && cleanFullName.equals(row.getFullName())
+                    && verifyPassword(password, row.getPasswordHash())) {
                 return true;
             }
         }

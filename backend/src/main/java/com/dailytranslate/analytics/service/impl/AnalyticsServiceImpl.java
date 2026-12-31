@@ -1,19 +1,31 @@
 package com.dailytranslate.analytics.service.impl;
 
-import com.dailytranslate.analytics.repository.AnalyticsRepository;
+import com.dailytranslate.DatabaseInitializer;
+import com.dailytranslate.analytics.entity.ErrorPatternCache;
+import com.dailytranslate.analytics.entity.RetranslationQueue;
+import com.dailytranslate.analytics.entity.UserProfile;
+import com.dailytranslate.analytics.repository.ErrorPatternCacheRepository;
+import com.dailytranslate.analytics.repository.RetranslationQueueRepository;
+import com.dailytranslate.analytics.repository.UserProfileRepository;
 import com.dailytranslate.analytics.service.AchievementsService;
 import com.dailytranslate.analytics.service.AnalyticsService;
 import com.dailytranslate.analytics.service.StudyLogService;
-import com.dailytranslate.common.config.DatabaseInitializer;
 import com.dailytranslate.common.exception.ApiException;
+import com.dailytranslate.flashcard.repository.FlashcardRepository;
+import com.dailytranslate.lesson.entity.Attempt;
+import com.dailytranslate.lesson.repository.AttemptRepository;
+import com.dailytranslate.lesson.repository.LessonReflectionRepository;
+import com.dailytranslate.lesson.repository.LessonRepository;
 import com.dailytranslate.settings.client.LlmClient;
 import com.dailytranslate.settings.client.SupabaseClient;
 import com.dailytranslate.settings.service.CloudHydrationService;
 import com.dailytranslate.settings.service.SettingsService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -24,7 +36,13 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     private static final Set<String> VALID_CEFR = Set.of("A2", "B1", "B2", "C1", "C2");
     private static final Map<Integer, Integer> RT_DAYS = Map.of(0, 3, 1, 7, 2, 21);
 
-    private final AnalyticsRepository analyticsRepository;
+    private final LessonRepository lessonRepository;
+    private final AttemptRepository attemptRepository;
+    private final FlashcardRepository flashcardRepository;
+    private final LessonReflectionRepository reflectionRepository;
+    private final ErrorPatternCacheRepository errorPatternCacheRepository;
+    private final RetranslationQueueRepository retranslationQueueRepository;
+    private final UserProfileRepository userProfileRepository;
     private final ObjectMapper mapper;
     private final DatabaseInitializer dbInit;
     private final SettingsService settingsService;
@@ -35,7 +53,13 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     private final CloudHydrationService cloudHydrationService;
 
     public AnalyticsServiceImpl(
-            AnalyticsRepository analyticsRepository,
+            LessonRepository lessonRepository,
+            AttemptRepository attemptRepository,
+            FlashcardRepository flashcardRepository,
+            LessonReflectionRepository reflectionRepository,
+            ErrorPatternCacheRepository errorPatternCacheRepository,
+            RetranslationQueueRepository retranslationQueueRepository,
+            UserProfileRepository userProfileRepository,
             ObjectMapper mapper,
             DatabaseInitializer dbInit,
             SettingsService settingsService,
@@ -45,7 +69,13 @@ public class AnalyticsServiceImpl implements AnalyticsService {
             SupabaseClient supabaseClient,
             CloudHydrationService cloudHydrationService
     ) {
-        this.analyticsRepository = analyticsRepository;
+        this.lessonRepository = lessonRepository;
+        this.attemptRepository = attemptRepository;
+        this.flashcardRepository = flashcardRepository;
+        this.reflectionRepository = reflectionRepository;
+        this.errorPatternCacheRepository = errorPatternCacheRepository;
+        this.retranslationQueueRepository = retranslationQueueRepository;
+        this.userProfileRepository = userProfileRepository;
         this.mapper = mapper;
         this.dbInit = dbInit;
         this.settingsService = settingsService;
@@ -57,12 +87,14 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
+    @Transactional
     public Map<String, Object> getStreak(String uid) {
         cloudHydrationService.hydrateStudyLogs(uid);
         return studyLogService.computeStreak(uid);
     }
 
     @Override
+    @Transactional
     public Map<String, Object> checkin(String uid, Map<String, String> body) {
         String dateOpt = body == null ? null : body.get("study_date");
         String actualDate = studyLogService.recordStudyDay(uid, dateOpt);
@@ -72,40 +104,43 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
+    @Transactional
     public Map<String, Object> getAnalytics(String uid) {
         cloudHydrationService.hydrateAttempts(uid);
         cloudHydrationService.hydrateFlashcards(uid);
-        int completed = analyticsRepository.countCompletedLessons(uid, false);
-        int totalLessons = analyticsRepository.countTotalLessons(uid, false);
-        int totalFlashcards = analyticsRepository.countFlashcards(uid);
-        List<Map<String, Object>> attempts = analyticsRepository.findAllAttempts(uid);
+        long completed = lessonRepository.countByStatusAndArticleUserId("completed", uid);
+        long totalLessons = lessonRepository.countByArticleUserId(uid);
+        long totalFlashcards = flashcardRepository.countByLessonArticleUserId(uid);
+        List<Attempt> attempts = attemptRepository.findAllByUserIdOrderByIdAsc(uid);
+
         int accErr = 0, fluErr = 0, majorErr = 0, minorErr = 0;
         List<Integer> accScores = new ArrayList<>(), fluScores = new ArrayList<>(), indScores = new ArrayList<>();
         List<Map<String, Object>> history = new ArrayList<>(), allErrs = new ArrayList<>();
 
-        for (Map<String, Object> row : attempts) {
-            for (Map<String, Object> e : readListOfMaps(String.valueOf(row.get("mqm_errors_json")))) {
+        for (Attempt row : attempts) {
+            String lessonTitle = row.getLesson().getArticle().getTitle();
+            for (Map<String, Object> e : readListOfMaps(row.getMqmErrorsJson())) {
                 String cat = String.valueOf(e.getOrDefault("category", "")).toLowerCase(Locale.ROOT);
                 String sev = String.valueOf(e.getOrDefault("severity", "")).toLowerCase(Locale.ROOT);
                 if (cat.contains("accuracy")) accErr++; else fluErr++;
                 if ("major".equals(sev)) majorErr++; else minorErr++;
                 Map<String, Object> copy = new LinkedHashMap<>(e);
-                copy.put("lesson_title", row.get("lesson_title"));
+                copy.put("lesson_title", lessonTitle);
                 allErrs.add(copy);
             }
-            if (((Number) row.get("round")).intValue() == 2) {
-                Map<String, Object> sc = readMap(String.valueOf(row.get("score_summary_json")));
+            if (row.getRound() == 2) {
+                Map<String, Object> sc = readMap(row.getScoreSummaryJson());
                 int acc = sc.get("accuracy_score") instanceof Number n ? n.intValue() : 0;
                 int flu = sc.get("fluency_score") instanceof Number n ? n.intValue() : 0;
                 accScores.add(acc);
                 fluScores.add(flu);
-                if (row.get("independence_score") instanceof Number n) indScores.add(n.intValue());
+                if (row.getIndependenceScore() != null) indScores.add(row.getIndependenceScore());
                 history.add(Map.of(
-                        "attempt_id", row.get("id"), "lesson_title", row.get("lesson_title"),
+                        "attempt_id", row.getId(), "lesson_title", lessonTitle,
                         "accuracy_score", acc, "fluency_score", flu,
                         "major_count", sc.get("major_count") instanceof Number n ? n.intValue() : 0,
                         "minor_count", sc.get("minor_count") instanceof Number n ? n.intValue() : 0,
-                        "created_at", row.get("created_at")
+                        "created_at", row.getCreatedAt()
                 ));
             }
         }
@@ -123,20 +158,23 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         adaptive.put("suggested_level", suggestFade ? (recentAvg >= 92 ? "hidden" : "vocab_only") : null);
         adaptive.put("avg_independence", avgInd);
 
-        List<Map<String, Object>> reflections = analyticsRepository.findRecentReflections(uid)
+        List<Map<String, Object>> reflections = reflectionRepository.findRecentByUserIdWithArticle(uid, PageRequest.of(0, 10))
                 .stream().map(r -> Map.<String, Object>of(
-                        "id", r.get("id"), "lesson_id", r.get("lesson_id"), "lesson_title", r.get("lesson_title"),
-                        "attempt_id", r.get("attempt_id") == null ? 0 : r.get("attempt_id"),
-                        "selected_errors", readStringList(String.valueOf(r.get("selected_errors_json"))),
-                        "note", String.valueOf(r.get("note")), "created_at", r.get("created_at")
+                        "id", r.getId(),
+                        "lesson_id", r.getLesson().getId(),
+                        "lesson_title", r.getLesson().getArticle().getTitle(),
+                        "attempt_id", r.getAttemptId() == null ? 0 : r.getAttemptId(),
+                        "selected_errors", readStringList(r.getSelectedErrorsJson()),
+                        "note", r.getNote(),
+                        "created_at", r.getCreatedAt()
                 )).toList();
 
-        List<Map<String, Object>> cacheRows = analyticsRepository.findErrorPatternCache(uid);
-        Map<String, Object> cachedPatterns = cacheRows.isEmpty() ? null : Map.of(
-                "summary_vi", cacheRows.get(0).get("summary_vi"),
-                "patterns", readListOfMaps(String.valueOf(cacheRows.get(0).get("patterns_json"))),
-                "analyzed_error_count", cacheRows.get(0).get("analyzed_error_count"),
-                "updated_at", cacheRows.get(0).get("updated_at")
+        ErrorPatternCache cache = errorPatternCacheRepository.findById(uid).orElse(null);
+        Map<String, Object> cachedPatterns = cache == null ? null : Map.of(
+                "summary_vi", cache.getSummaryVi(),
+                "patterns", readListOfMaps(cache.getPatternsJson()),
+                "analyzed_error_count", cache.getAnalyzedErrorCount(),
+                "updated_at", cache.getUpdatedAt()
         );
 
         Collections.reverse(allErrs);
@@ -157,17 +195,20 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
+    @Transactional
     public Map<String, Object> analyzeErrorPatterns(String uid) throws Exception {
         List<Map<String, Object>> errors = collectErrors(uid);
         Map<String, Object> res = llmClient.analyzeErrorPatterns(errors, settingsService.getSettings(uid));
         String now = Instant.now().toString();
-        analyticsRepository.upsertErrorPatternCache(
-                uid,
-                mapper.writeValueAsString(res.getOrDefault("patterns", List.of())),
-                String.valueOf(res.getOrDefault("summary_vi", "")),
-                errors.size(),
-                now
-        );
+
+        ErrorPatternCache cache = errorPatternCacheRepository.findById(uid).orElse(new ErrorPatternCache());
+        cache.setUserId(uid);
+        cache.setPatternsJson(mapper.writeValueAsString(res.getOrDefault("patterns", List.of())));
+        cache.setSummaryVi(String.valueOf(res.getOrDefault("summary_vi", "")));
+        cache.setAnalyzedErrorCount(errors.size());
+        cache.setUpdatedAt(now);
+        errorPatternCacheRepository.save(cache);
+
         Map<String, Object> out = new LinkedHashMap<>(res);
         out.put("analyzed_error_count", errors.size());
         out.put("updated_at", now);
@@ -175,10 +216,12 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, Object> generateDrill(String uid, Map<String, Object> body) {
         int count = (body != null && body.get("count") instanceof Number n) ? n.intValue() : 4;
-        List<Map<String, Object>> cacheRows = analyticsRepository.findErrorPatternCache(uid);
-        List<Map<String, Object>> patterns = cacheRows.isEmpty() ? List.of() : readListOfMaps(String.valueOf(cacheRows.get(0).get("patterns_json")));
+        List<Map<String, Object>> patterns = errorPatternCacheRepository.findById(uid)
+                .map(c -> readListOfMaps(c.getPatternsJson()))
+                .orElse(List.of());
         return llmClient.generateDrill(patterns, count, settingsService.getSettings(uid));
     }
 
@@ -193,60 +236,72 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, Object> getDueRetranslations(String uid, boolean includeUpcoming) {
         String now = Instant.now().toString();
-        int totalPending = analyticsRepository.countPendingRetranslations(uid);
-        int dueCount = analyticsRepository.countDueRetranslations(uid, now);
-        List<Map<String, Object>> rows = analyticsRepository.findRetranslations(uid, includeUpcoming, now);
+        long totalPending = retranslationQueueRepository.countByUserIdAndCompletedFalse(uid);
+        long dueCount = retranslationQueueRepository.countByUserIdAndCompletedFalseAndDueAtLessThanEqual(uid, now);
+        PageRequest limit = PageRequest.of(0, 20);
+        List<RetranslationQueue> rows = includeUpcoming
+                ? retranslationQueueRepository.findByUserIdAndCompletedFalseOrderByDueAtAsc(uid, limit)
+                : retranslationQueueRepository.findByUserIdAndCompletedFalseAndDueAtLessThanEqualOrderByDueAtAsc(uid, now, limit);
         List<Map<String, Object>> items = rows.stream().map(r -> {
-            int stage = ((Number) r.get("stage")).intValue();
+            int stage = r.getStage();
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", r.get("id"));
-            m.put("lesson_id", r.get("lesson_id"));
-            m.put("lesson_title", r.get("lesson_title"));
-            m.put("source_vi", r.get("source_vi"));
-            m.put("original_translation", r.get("original_translation"));
-            m.put("original_native_polish", r.get("original_native_polish"));
-            m.put("original_errors", readListOfMaps(String.valueOf(r.get("original_errors_json"))));
+            m.put("id", r.getId());
+            m.put("lesson_id", r.getLessonId());
+            m.put("lesson_title", r.getLessonTitle());
+            m.put("source_vi", r.getSourceVi());
+            m.put("original_translation", r.getOriginalTranslation());
+            m.put("original_native_polish", r.getOriginalNativePolish());
+            m.put("original_errors", readListOfMaps(r.getOriginalErrorsJson()));
             m.put("stage", stage);
             m.put("stage_days", RT_DAYS.getOrDefault(stage, 21));
-            m.put("due_at", r.get("due_at"));
-            m.put("is_due", String.valueOf(r.get("due_at")).compareTo(now) <= 0);
-            m.put("last_score", r.get("last_score"));
-            m.put("completed", ((Number) r.get("completed")).intValue() != 0);
+            m.put("due_at", r.getDueAt());
+            m.put("is_due", r.getDueAt().compareTo(now) <= 0);
+            m.put("last_score", r.getLastScore());
+            m.put("completed", r.isCompleted());
             return m;
         }).toList();
         return Map.of("due_count", dueCount, "total_pending", totalPending, "items", items);
     }
 
     @Override
+    @Transactional
     public Map<String, Object> submitRetranslation(String uid, int itemId, Map<String, String> body) {
         String newTr = body.getOrDefault("user_translation", "").trim();
         if (newTr.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng nhập bản dịch lại.");
-        List<Map<String, Object>> rows = analyticsRepository.findRetranslationById(itemId, uid);
-        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy câu thử thách dịch lại.");
-        Map<String, Object> row = rows.get(0);
+        RetranslationQueue row = retranslationQueueRepository.findByIdAndUserId(itemId, uid)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy câu thử thách dịch lại."));
         Map<String, Object> eval = llmClient.evaluateRetranslation(
-                String.valueOf(row.get("source_vi")), newTr,
-                String.valueOf(row.get("original_translation")),
-                String.valueOf(row.get("original_native_polish")),
+                row.getSourceVi(), newTr,
+                row.getOriginalTranslation(),
+                row.getOriginalNativePolish(),
                 settingsService.getSettings(uid)
         );
         int acc = ((Number) eval.get("accuracy_score")).intValue();
         int flu = ((Number) eval.get("fluency_score")).intValue();
         double avg = (acc + flu) / 2.0;
         boolean passed = Boolean.TRUE.equals(eval.get("improved")) || avg >= 75;
-        int currStage = ((Number) row.get("stage")).intValue();
+        int currStage = row.getStage();
         int newStage = passed ? currStage + 1 : currStage;
         boolean completed = newStage >= 3;
         Instant nowDt = Instant.now();
         String nextDue = completed ? null : nowDt.plus(passed ? RT_DAYS.getOrDefault(newStage, 21) : 2, ChronoUnit.DAYS).toString();
-        analyticsRepository.updateRetranslation(itemId, uid, newStage, nextDue == null ? nowDt.toString() : nextDue, (int) Math.round(avg), newTr, completed, nowDt.toString());
+
+        row.setStage(newStage);
+        row.setDueAt(nextDue == null ? nowDt.toString() : nextDue);
+        row.setLastScore((int) Math.round(avg));
+        row.setLastAttemptText(newTr);
+        row.setCompleted(completed);
+        row.setUpdatedAt(nowDt.toString());
+        retranslationQueueRepository.save(row);
+
         studyLogService.recordStudyDay(uid, null);
         Map<String, Object> out = new LinkedHashMap<>(eval);
         out.put("passed", passed);
-        out.put("original_translation", row.get("original_translation"));
-        out.put("original_native_polish", row.get("original_native_polish"));
+        out.put("original_translation", row.getOriginalTranslation());
+        out.put("original_native_polish", row.getOriginalNativePolish());
         out.put("new_translation", newTr);
         out.put("previous_stage", currStage);
         out.put("new_stage", newStage);
@@ -256,6 +311,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
+    @Transactional
     public Map<String, Object> getProfile(String uid, Map<String, String> userInfo) {
         dbInit.ensureUserSeeded(uid);
         cloudHydrationService.hydrateAll(uid);
@@ -263,6 +319,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
+    @Transactional
     public Map<String, Object> updateProfile(String uid, Map<String, String> userInfo, Map<String, Object> body) {
         String scope = uid.isEmpty() ? "guest" : uid;
         String displayName = String.valueOf(body.getOrDefault("display_name", "")).trim();
@@ -274,17 +331,28 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         int goal = body.get("daily_goal_minutes") instanceof Number n ? Math.max(5, Math.min(180, n.intValue())) : 15;
         String emoji = String.valueOf(body.getOrDefault("avatar_emoji", "🎓")).trim();
         if (emoji.isEmpty()) emoji = "🎓";
-        analyticsRepository.upsertUserProfile(scope, displayName, bio, cefr, goal, emoji, Instant.now().toString());
+
+        UserProfile profile = userProfileRepository.findById(scope).orElse(new UserProfile());
+        profile.setUserId(scope);
+        profile.setDisplayName(displayName);
+        profile.setBio(bio);
+        profile.setTargetCefr(cefr);
+        profile.setDailyGoalMinutes(goal);
+        profile.setAvatarEmoji(emoji);
+        profile.setUpdatedAt(Instant.now().toString());
+        userProfileRepository.save(profile);
+
         return achievementsService.evaluateProfile(uid, userInfo);
     }
 
     private List<Map<String, Object>> collectErrors(String uid) {
-        List<Map<String, Object>> rows = analyticsRepository.findRecentErrors(uid);
+        List<Attempt> rows = attemptRepository.findRecentByUserId(uid, PageRequest.of(0, 30));
         List<Map<String, Object>> errs = new ArrayList<>();
-        for (Map<String, Object> r : rows) {
-            for (Map<String, Object> e : readListOfMaps(String.valueOf(r.get("mqm_errors_json")))) {
+        for (Attempt r : rows) {
+            String title = r.getLesson().getArticle().getTitle();
+            for (Map<String, Object> e : readListOfMaps(r.getMqmErrorsJson())) {
                 Map<String, Object> copy = new LinkedHashMap<>(e);
-                copy.put("lesson_title", r.get("lesson_title"));
+                copy.put("lesson_title", title);
                 errs.add(copy);
                 if (errs.size() >= 40) return errs;
             }

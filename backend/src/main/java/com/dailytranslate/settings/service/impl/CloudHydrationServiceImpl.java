@@ -1,11 +1,23 @@
 package com.dailytranslate.settings.service.impl;
 
-import com.dailytranslate.common.config.DbHelper;
+import com.dailytranslate.analytics.entity.UserStudyLog;
+import com.dailytranslate.analytics.entity.UserStudyLogId;
+import com.dailytranslate.analytics.repository.UserStudyLogRepository;
+import com.dailytranslate.flashcard.entity.Flashcard;
+import com.dailytranslate.flashcard.repository.FlashcardRepository;
+import com.dailytranslate.lesson.entity.Article;
+import com.dailytranslate.lesson.entity.Attempt;
+import com.dailytranslate.lesson.entity.Lesson;
+import com.dailytranslate.lesson.repository.ArticleRepository;
+import com.dailytranslate.lesson.repository.AttemptRepository;
+import com.dailytranslate.lesson.repository.LessonRepository;
 import com.dailytranslate.settings.client.SupabaseClient;
 import com.dailytranslate.settings.service.CloudHydrationService;
 import com.dailytranslate.settings.service.SettingsService;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.dailytranslate.speaking.entity.SpeakingSession;
+import com.dailytranslate.speaking.repository.SpeakingSessionRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -13,12 +25,17 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Restores persisted user data from Supabase cloud tables into the ephemeral local SQLite DB
- * once per user per process lifetime (mirrors Python backend hydration behavior on Render).
+ * Restores persisted user data from Supabase cloud tables into the primary JPA database
+ * once per user per process lifetime.
  */
 @Service
 public class CloudHydrationServiceImpl implements CloudHydrationService {
-    private final JdbcTemplate jdbc;
+    private final UserStudyLogRepository userStudyLogRepository;
+    private final LessonRepository lessonRepository;
+    private final ArticleRepository articleRepository;
+    private final AttemptRepository attemptRepository;
+    private final FlashcardRepository flashcardRepository;
+    private final SpeakingSessionRepository speakingSessionRepository;
     private final SettingsService settingsService;
     private final SupabaseClient supabaseClient;
 
@@ -28,11 +45,21 @@ public class CloudHydrationServiceImpl implements CloudHydrationService {
     private final Set<String> speakingSyncedUsers = ConcurrentHashMap.newKeySet();
 
     public CloudHydrationServiceImpl(
-            JdbcTemplate jdbc,
+            UserStudyLogRepository userStudyLogRepository,
+            LessonRepository lessonRepository,
+            ArticleRepository articleRepository,
+            AttemptRepository attemptRepository,
+            FlashcardRepository flashcardRepository,
+            SpeakingSessionRepository speakingSessionRepository,
             SettingsService settingsService,
             SupabaseClient supabaseClient
     ) {
-        this.jdbc = jdbc;
+        this.userStudyLogRepository = userStudyLogRepository;
+        this.lessonRepository = lessonRepository;
+        this.articleRepository = articleRepository;
+        this.attemptRepository = attemptRepository;
+        this.flashcardRepository = flashcardRepository;
+        this.speakingSessionRepository = speakingSessionRepository;
         this.settingsService = settingsService;
         this.supabaseClient = supabaseClient;
     }
@@ -42,6 +69,7 @@ public class CloudHydrationServiceImpl implements CloudHydrationService {
     }
 
     @Override
+    @Transactional
     public void hydrateStudyLogs(String uid) {
         if (isSkipped(uid) || streakSyncedUsers.contains(uid)) return;
         Map<String, String> cfg = settingsService.getSettings(uid);
@@ -61,21 +89,21 @@ public class CloudHydrationServiceImpl implements CloudHydrationService {
             }
             int actions = Math.max(1, toInt(row.get("actions_count"), 1));
             String updatedAt = nonBlank(str(row.get("updated_at")), now);
-            jdbc.update(
-                    """
-                    INSERT INTO user_study_logs (user_id, study_date, actions_count, updated_at)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(user_id, study_date) DO UPDATE SET
-                        actions_count = MAX(actions_count, excluded.actions_count),
-                        updated_at = excluded.updated_at
-                    """,
-                    uid, studyDate, actions, updatedAt
-            );
+            UserStudyLogId id = new UserStudyLogId(uid, studyDate);
+            UserStudyLog existing = userStudyLogRepository.findById(id).orElse(null);
+            if (existing == null) {
+                userStudyLogRepository.save(new UserStudyLog(uid, studyDate, actions, updatedAt));
+            } else {
+                existing.setActionsCount(Math.max(existing.getActionsCount(), actions));
+                existing.setUpdatedAt(updatedAt);
+                userStudyLogRepository.save(existing);
+            }
         }
         streakSyncedUsers.add(uid);
     }
 
     @Override
+    @Transactional
     public void hydrateAttempts(String uid) {
         if (isSkipped(uid) || attemptsSyncedUsers.contains(uid)) return;
         Map<String, String> cfg = settingsService.getSettings(uid);
@@ -85,67 +113,55 @@ public class CloudHydrationServiceImpl implements CloudHydrationService {
                 uid
         );
         if (!remote.isEmpty()) {
-            List<Map<String, Object>> lessonRows = jdbc.queryForList(
-                    "SELECT l.id, l.status, a.title FROM lessons l JOIN articles a ON a.id = l.article_id WHERE a.user_id = ?",
-                    uid
-            );
-            Map<String, int[]> titleToLesson = new HashMap<>();
-            Map<Integer, String> lessonStatus = new HashMap<>();
-            for (Map<String, Object> r : lessonRows) {
-                String key = str(r.get("title")).trim().toLowerCase(Locale.ROOT);
-                int lid = ((Number) r.get("id")).intValue();
-                titleToLesson.put(key, new int[]{lid});
-                lessonStatus.put(lid, nonBlank(str(r.get("status")), "new"));
+            List<Lesson> lessons = lessonRepository.findAllByUserIdWithArticle(uid);
+            Map<String, Lesson> titleToLesson = new HashMap<>();
+            for (Lesson l : lessons) {
+                titleToLesson.put(l.getArticle().getTitle().trim().toLowerCase(Locale.ROOT), l);
             }
 
-            Map<Integer, String> statusUpdates = new HashMap<>();
+            Set<Lesson> modifiedLessons = new HashSet<>();
             for (Map<String, Object> row : remote) {
                 String titleKey = str(row.get("lesson_title")).trim().toLowerCase(Locale.ROOT);
-                int[] info = titleToLesson.get(titleKey);
-                if (info == null) continue;
-                int lessonId = info[0];
+                Lesson lesson = titleToLesson.get(titleKey);
+                if (lesson == null) continue;
                 int round = toInt(row.get("round"), 1);
                 String targetSent = str(row.get("target_sentence")).trim();
                 String createdAt = normalizeIsoTimestamp(str(row.get("created_at")).trim());
                 if (createdAt.isEmpty()) continue;
 
-                Integer exists = jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM attempts WHERE lesson_id = ? AND round = ? AND target_sentence = ? AND created_at = ?",
-                        Integer.class, lessonId, round, targetSent, createdAt
+                boolean exists = attemptRepository.existsByLessonIdAndRoundAndTargetSentenceAndCreatedAt(
+                        lesson.getId(), round, targetSent, createdAt
                 );
-                if (exists == null || exists == 0) {
-                    jdbc.update(
-                            """
-                            INSERT INTO attempts (
-                                lesson_id, round, user_translation, mqm_errors_json,
-                                score_summary_json, native_polish, reference_translation,
-                                target_sentence, created_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                            lessonId,
-                            round,
-                            str(row.get("user_translation")),
-                            nonBlank(str(row.get("mqm_errors_json")), "[]"),
-                            nonBlank(str(row.get("score_summary_json")), "{}"),
-                            str(row.get("native_polish")),
-                            str(row.get("reference_translation")),
-                            targetSent,
-                            createdAt
-                    );
+                if (!exists) {
+                    Attempt att = new Attempt();
+                    att.setLesson(lesson);
+                    att.setRound(round);
+                    att.setUserTranslation(str(row.get("user_translation")));
+                    att.setMqmErrorsJson(nonBlank(str(row.get("mqm_errors_json")), "[]"));
+                    att.setScoreSummaryJson(nonBlank(str(row.get("score_summary_json")), "{}"));
+                    att.setNativePolish(str(row.get("native_polish")));
+                    att.setReferenceTranslation(str(row.get("reference_translation")));
+                    att.setTargetSentence(targetSent);
+                    att.setCreatedAt(createdAt);
+                    attemptRepository.save(att);
                 }
-                String cur = statusUpdates.getOrDefault(lessonId, lessonStatus.getOrDefault(lessonId, "new"));
-                if (round >= 2 && !"completed".equals(cur)) {
-                    statusUpdates.put(lessonId, "completed");
-                } else if (round == 1 && "new".equals(cur)) {
-                    statusUpdates.put(lessonId, "drafting");
+                if (round >= 2 && !"completed".equals(lesson.getStatus())) {
+                    lesson.setStatus("completed");
+                    modifiedLessons.add(lesson);
+                } else if (round == 1 && "new".equals(lesson.getStatus())) {
+                    lesson.setStatus("drafting");
+                    modifiedLessons.add(lesson);
                 }
             }
-            statusUpdates.forEach((lid, st) -> jdbc.update("UPDATE lessons SET status = ? WHERE id = ?", st, lid));
+            if (!modifiedLessons.isEmpty()) {
+                lessonRepository.saveAll(modifiedLessons);
+            }
         }
         attemptsSyncedUsers.add(uid);
     }
 
     @Override
+    @Transactional
     public void hydrateFlashcards(String uid) {
         if (isSkipped(uid) || flashcardsSyncedUsers.contains(uid)) return;
         Map<String, String> cfg = settingsService.getSettings(uid);
@@ -155,56 +171,46 @@ public class CloudHydrationServiceImpl implements CloudHydrationService {
                 uid
         );
         if (!remote.isEmpty()) {
-            List<Map<String, Object>> lessonRows = jdbc.queryForList(
-                    "SELECT l.id, a.title FROM lessons l JOIN articles a ON a.id = l.article_id WHERE a.user_id = ?",
-                    uid
-            );
-            Map<String, Integer> titleToLesson = new HashMap<>();
-            for (Map<String, Object> r : lessonRows) {
-                titleToLesson.put(str(r.get("title")).trim().toLowerCase(Locale.ROOT), ((Number) r.get("id")).intValue());
+            List<Lesson> lessons = lessonRepository.findAllByUserIdWithArticle(uid);
+            Map<String, Lesson> titleToLesson = new HashMap<>();
+            for (Lesson l : lessons) {
+                titleToLesson.put(l.getArticle().getTitle().trim().toLowerCase(Locale.ROOT), l);
             }
-            Integer fallbackLessonId = null;
+            Lesson fallbackLesson = null;
             String now = Instant.now().toString();
             for (Map<String, Object> row : remote) {
                 String backEn = str(row.get("back_en")).trim();
                 String frontVi = str(row.get("front_vi")).trim();
                 if (backEn.isEmpty() || frontVi.isEmpty()) continue;
 
-                Integer exists = jdbc.queryForObject(
-                        """
-                        SELECT COUNT(*) FROM flashcards f
-                        JOIN lessons l ON l.id = f.lesson_id
-                        JOIN articles a ON a.id = l.article_id
-                        WHERE LOWER(TRIM(f.back_en)) = LOWER(?) AND a.user_id = ?
-                        """,
-                        Integer.class, backEn, uid
-                );
-                if (exists != null && exists > 0) continue;
+                if (!flashcardRepository.findByBackEnIgnoreCaseAndUserId(backEn, uid).isEmpty()) continue;
 
                 String titleKey = str(row.get("lesson_title")).trim().toLowerCase(Locale.ROOT);
-                Integer targetLessonId = titleToLesson.get(titleKey);
-                if (targetLessonId == null) {
-                    if (fallbackLessonId == null) {
-                        fallbackLessonId = getOrCreateQuickTranslateLesson(uid, now);
+                Lesson targetLesson = titleToLesson.get(titleKey);
+                if (targetLesson == null) {
+                    if (fallbackLesson == null) {
+                        fallbackLesson = getOrCreateQuickTranslateLesson(uid, now);
                     }
-                    targetLessonId = fallbackLessonId;
+                    targetLesson = fallbackLesson;
                 }
-                int ankiSynced = Boolean.TRUE.equals(row.get("anki_synced")) || toInt(row.get("anki_synced"), 0) != 0 ? 1 : 0;
-                jdbc.update(
-                        """
-                        INSERT INTO flashcards (user_id, lesson_id, front_vi, back_en, pos, note, anki_synced, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        uid, targetLessonId, frontVi, backEn,
-                        str(row.get("pos")).trim(), str(row.get("note")).trim(),
-                        ankiSynced, nonBlank(str(row.get("created_at")).trim(), now)
-                );
+                boolean ankiSynced = Boolean.TRUE.equals(row.get("anki_synced")) || toInt(row.get("anki_synced"), 0) != 0;
+                Flashcard f = new Flashcard();
+                f.setUserId(uid);
+                f.setLesson(targetLesson);
+                f.setFrontVi(frontVi);
+                f.setBackEn(backEn);
+                f.setPos(str(row.get("pos")).trim());
+                f.setNote(str(row.get("note")).trim());
+                f.setAnkiSynced(ankiSynced);
+                f.setCreatedAt(nonBlank(str(row.get("created_at")).trim(), now));
+                flashcardRepository.save(f);
             }
         }
         flashcardsSyncedUsers.add(uid);
     }
 
     @Override
+    @Transactional
     public void hydrateSpeakingSessions(String uid) {
         if (isSkipped(uid) || speakingSyncedUsers.contains(uid)) return;
         Map<String, String> cfg = settingsService.getSettings(uid);
@@ -219,44 +225,45 @@ public class CloudHydrationServiceImpl implements CloudHydrationService {
             if (sid.isEmpty()) continue;
             int interval = toInt(row.get("eval_interval"), 3);
             if (interval != 3 && interval != 5 && interval != 7) interval = 3;
-            jdbc.update(
-                    """
-                    INSERT INTO speaking_sessions (
-                        id, user_id, topic, level, eval_interval, turns_count,
-                        messages_json, evaluations_json, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                        topic = excluded.topic,
-                        level = excluded.level,
-                        eval_interval = excluded.eval_interval,
-                        turns_count = MAX(speaking_sessions.turns_count, excluded.turns_count),
-                        messages_json = CASE
-                            WHEN excluded.turns_count >= speaking_sessions.turns_count
-                            THEN excluded.messages_json
-                            ELSE speaking_sessions.messages_json
-                        END,
-                        evaluations_json = CASE
-                            WHEN excluded.turns_count >= speaking_sessions.turns_count
-                            THEN excluded.evaluations_json
-                            ELSE speaking_sessions.evaluations_json
-                        END,
-                        updated_at = MAX(speaking_sessions.updated_at, excluded.updated_at)
-                    """,
-                    sid, uid,
-                    nonBlank(str(row.get("topic")), "Giao tiếp hằng ngày"),
-                    nonBlank(str(row.get("level")), "A2-B1"),
-                    interval,
-                    toInt(row.get("turns_count"), 0),
-                    nonBlank(str(row.get("messages_json")), "[]"),
-                    nonBlank(str(row.get("evaluations_json")), "[]"),
-                    nonBlank(str(row.get("created_at")), now),
-                    nonBlank(str(row.get("updated_at")), now)
-            );
+            int remoteTurns = toInt(row.get("turns_count"), 0);
+            String remoteMessages = nonBlank(str(row.get("messages_json")), "[]");
+            String remoteEvals = nonBlank(str(row.get("evaluations_json")), "[]");
+            String remoteCreated = nonBlank(str(row.get("created_at")), now);
+            String remoteUpdated = nonBlank(str(row.get("updated_at")), now);
+
+            SpeakingSession session = speakingSessionRepository.findById(sid).orElse(null);
+            if (session == null) {
+                session = new SpeakingSession();
+                session.setId(sid);
+                session.setUserId(uid);
+                session.setTopic(nonBlank(str(row.get("topic")), "Giao tiếp hằng ngày"));
+                session.setLevel(nonBlank(str(row.get("level")), "A2-B1"));
+                session.setEvalInterval(interval);
+                session.setTurnsCount(remoteTurns);
+                session.setMessagesJson(remoteMessages);
+                session.setEvaluationsJson(remoteEvals);
+                session.setCreatedAt(remoteCreated);
+                session.setUpdatedAt(remoteUpdated);
+            } else {
+                session.setTopic(nonBlank(str(row.get("topic")), "Giao tiếp hằng ngày"));
+                session.setLevel(nonBlank(str(row.get("level")), "A2-B1"));
+                session.setEvalInterval(interval);
+                if (remoteTurns >= session.getTurnsCount()) {
+                    session.setMessagesJson(remoteMessages);
+                    session.setEvaluationsJson(remoteEvals);
+                }
+                session.setTurnsCount(Math.max(session.getTurnsCount(), remoteTurns));
+                if (remoteUpdated.compareTo(session.getUpdatedAt()) > 0) {
+                    session.setUpdatedAt(remoteUpdated);
+                }
+            }
+            speakingSessionRepository.save(session);
         }
         speakingSyncedUsers.add(uid);
     }
 
     @Override
+    @Transactional
     public void hydrateAll(String uid) {
         hydrateStudyLogs(uid);
         hydrateAttempts(uid);
@@ -264,22 +271,29 @@ public class CloudHydrationServiceImpl implements CloudHydrationService {
         hydrateSpeakingSessions(uid);
     }
 
-    private int getOrCreateQuickTranslateLesson(String uid, String now) {
-        List<Integer> ids = jdbc.queryForList(
-                "SELECT l.id FROM lessons l JOIN articles a ON a.id = l.article_id WHERE a.source_name = 'Dịch Nhanh' AND a.user_id = ? LIMIT 1",
-                Integer.class, uid
-        );
-        if (!ids.isEmpty()) return ids.get(0);
-        int artId = DbHelper.insertAndGetId(
-                jdbc,
-                "INSERT INTO articles (user_id, title, source_name, source_url, author, raw_text, word_count, created_at) VALUES (?, 'Từ vựng Dịch Nhanh (Anh ↔ Việt)', 'Dịch Nhanh', '', 'DailyTranslate', 'Kho từ vựng lưu từ trang Dịch Nhanh.', 0, ?)",
-                uid, now
-        );
-        return DbHelper.insertAndGetId(
-                jdbc,
-                "INSERT INTO lessons (article_id, topic_domain, topic_register, status, created_at) VALUES (?, 'Dịch Nhanh', 'casual', 'completed', ?)",
-                artId, now
-        );
+    private Lesson getOrCreateQuickTranslateLesson(String uid, String now) {
+        List<Lesson> existing = lessonRepository.findQuickTranslateLessonsByUserId(uid);
+        if (!existing.isEmpty()) return existing.get(0);
+
+        Article art = new Article();
+        art.setUserId(uid);
+        art.setTitle("Từ vựng Dịch Nhanh (Anh ↔ Việt)");
+        art.setSourceName("Dịch Nhanh");
+        art.setSourceUrl("");
+        art.setAuthor("DailyTranslate");
+        art.setRawText("Kho từ vựng lưu từ trang Dịch Nhanh.");
+        art.setWordCount(0);
+        art.setCoverKey("");
+        art.setCreatedAt(now);
+        art = articleRepository.save(art);
+
+        Lesson lesson = new Lesson();
+        lesson.setArticle(art);
+        lesson.setTopicDomain("Dịch Nhanh");
+        lesson.setTopicRegister("casual");
+        lesson.setStatus("completed");
+        lesson.setCreatedAt(now);
+        return lessonRepository.save(lesson);
     }
 
     private String str(Object o) {

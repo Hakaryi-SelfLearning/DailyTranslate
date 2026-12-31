@@ -1,8 +1,11 @@
 package com.dailytranslate.analytics.service.impl;
 
-import com.dailytranslate.analytics.repository.AnalyticsRepository;
+import com.dailytranslate.analytics.entity.UserStudyLog;
+import com.dailytranslate.analytics.entity.UserStudyLogId;
+import com.dailytranslate.analytics.repository.UserStudyLogRepository;
 import com.dailytranslate.analytics.service.StudyLogService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -15,10 +18,10 @@ import java.util.TreeSet;
 @Service
 public class StudyLogServiceImpl implements StudyLogService {
     private static final ZoneOffset VN_OFFSET = ZoneOffset.ofHours(7);
-    private final AnalyticsRepository analyticsRepository;
+    private final UserStudyLogRepository userStudyLogRepository;
 
-    public StudyLogServiceImpl(AnalyticsRepository analyticsRepository) {
-        this.analyticsRepository = analyticsRepository;
+    public StudyLogServiceImpl(UserStudyLogRepository userStudyLogRepository) {
+        this.userStudyLogRepository = userStudyLogRepository;
     }
 
     @Override
@@ -27,20 +30,31 @@ public class StudyLogServiceImpl implements StudyLogService {
     }
 
     @Override
+    @Transactional
     public String recordStudyDay(String userId, String studyDateOpt) {
         String dateStr = (studyDateOpt != null && !studyDateOpt.isBlank())
                 ? LocalDate.parse(studyDateOpt.trim()).toString()
                 : todayVn().toString();
         String now = Instant.now().toString();
         String uid = userId == null ? "" : userId;
-        analyticsRepository.upsertStudyLog(uid, dateStr, now);
+
+        UserStudyLogId id = new UserStudyLogId(uid, dateStr);
+        UserStudyLog entry = userStudyLogRepository.findById(id).orElse(null);
+        if (entry == null) {
+            userStudyLogRepository.save(new UserStudyLog(uid, dateStr, 1, now));
+        } else {
+            entry.setActionsCount(entry.getActionsCount() + 1);
+            entry.setUpdatedAt(now);
+            userStudyLogRepository.save(entry);
+        }
         return dateStr;
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, Object> computeStreak(String userId) {
         String uid = userId == null ? "" : userId;
-        List<String> dates = analyticsRepository.findStudyDates(uid);
+        List<String> dates = userStudyLogRepository.findStudyDatesByUserId(uid);
         LocalDate today = todayVn();
         TreeSet<LocalDate> dateSet = new TreeSet<>();
         for (String d : dates) {

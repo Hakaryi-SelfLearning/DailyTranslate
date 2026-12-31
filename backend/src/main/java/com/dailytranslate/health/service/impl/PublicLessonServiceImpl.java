@@ -1,12 +1,16 @@
 package com.dailytranslate.health.service.impl;
 
 import com.dailytranslate.common.exception.ApiException;
-import com.dailytranslate.health.repository.PublicLessonRepository;
 import com.dailytranslate.health.service.PublicLessonService;
+import com.dailytranslate.lesson.entity.Article;
+import com.dailytranslate.lesson.entity.Lesson;
+import com.dailytranslate.lesson.repository.LessonRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -17,67 +21,67 @@ import java.util.Map;
 
 @Service
 public class PublicLessonServiceImpl implements PublicLessonService {
-    private final PublicLessonRepository publicLessonRepository;
+    private final LessonRepository lessonRepository;
     private final ObjectMapper mapper;
     private final String publicSiteUrl;
 
     public PublicLessonServiceImpl(
-            PublicLessonRepository publicLessonRepository,
+            LessonRepository lessonRepository,
             ObjectMapper mapper,
             @Value("${dailytranslate.public-site-url:https://dailytranslate.haxuankhang194.workers.dev}") String publicSiteUrl
     ) {
-        this.publicLessonRepository = publicLessonRepository;
+        this.lessonRepository = lessonRepository;
         this.mapper = mapper;
         this.publicSiteUrl = publicSiteUrl.replaceAll("/+$", "");
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> listPublicLessons() {
-        List<Map<String, Object>> rows = publicLessonRepository.findPublicLessons();
+        List<Lesson> rows = lessonRepository.findPublicLessons(PageRequest.of(0, 24));
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> r : rows) {
-            int id = ((Number) r.get("id")).intValue();
-            String title = String.valueOf(r.get("title"));
-            String raw = String.valueOf(r.get("raw_text"));
+        for (Lesson l : rows) {
+            Article a = l.getArticle();
+            String raw = a.getRawText() == null ? "" : a.getRawText();
             out.add(Map.of(
-                    "id", id,
-                    "slug", slugify(title) + "-" + id,
-                    "title", title,
-                    "source_name", String.valueOf(r.get("source_name")),
-                    "topic_domain", String.valueOf(r.get("topic_domain")),
-                    "topic_register", String.valueOf(r.get("topic_register")),
-                    "word_count", r.get("word_count"),
+                    "id", l.getId(),
+                    "slug", slugify(a.getTitle()) + "-" + l.getId(),
+                    "title", a.getTitle(),
+                    "source_name", a.getSourceName(),
+                    "topic_domain", l.getTopicDomain(),
+                    "topic_register", l.getTopicRegister(),
+                    "word_count", a.getWordCount(),
                     "excerpt", raw.length() > 160 ? raw.substring(0, 160) + "..." : raw,
-                    "created_at", String.valueOf(r.get("created_at"))
+                    "created_at", l.getCreatedAt()
             ));
         }
         return out;
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, Object> getPublicLessonDetail(String slugOrId) {
         Integer id = extractId(slugOrId);
         if (id == null) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học");
-        List<Map<String, Object>> rows = publicLessonRepository.findPublicLessonById(id);
-        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học");
-        Map<String, Object> r = rows.get(0);
-        String title = String.valueOf(r.get("title"));
-        String raw = String.valueOf(r.get("raw_text"));
+        Lesson l = lessonRepository.findPublicLessonById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy bài học"));
+        Article a = l.getArticle();
+        String raw = a.getRawText() == null ? "" : a.getRawText();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("id", id);
-        out.put("slug", slugify(title) + "-" + id);
-        out.put("title", title);
-        out.put("source_name", String.valueOf(r.get("source_name")));
-        out.put("source_url", String.valueOf(r.get("source_url")));
-        out.put("author", String.valueOf(r.get("author")));
+        out.put("id", l.getId());
+        out.put("slug", slugify(a.getTitle()) + "-" + l.getId());
+        out.put("title", a.getTitle());
+        out.put("source_name", a.getSourceName());
+        out.put("source_url", a.getSourceUrl());
+        out.put("author", a.getAuthor());
         out.put("raw_text", raw);
-        out.put("word_count", r.get("word_count"));
-        out.put("topic_domain", String.valueOf(r.get("topic_domain")));
-        out.put("topic_register", String.valueOf(r.get("topic_register")));
+        out.put("word_count", a.getWordCount());
+        out.put("topic_domain", l.getTopicDomain());
+        out.put("topic_register", l.getTopicRegister());
         out.put("excerpt", raw.length() > 160 ? raw.substring(0, 160) + "..." : raw);
-        out.put("vocab_hints", readJsonList(String.valueOf(r.get("vocab_hints_json"))));
-        out.put("grammar_hints", readJsonList(String.valueOf(r.get("grammar_hints_json"))));
-        out.put("created_at", String.valueOf(r.get("created_at")));
+        out.put("vocab_hints", readJsonList(l.getVocabHintsJson()));
+        out.put("grammar_hints", readJsonList(l.getGrammarHintsJson()));
+        out.put("created_at", l.getCreatedAt());
         return out;
     }
 

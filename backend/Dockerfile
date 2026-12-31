@@ -9,9 +9,8 @@ RUN mvn package -DskipTests -B
 # Stage 2: Minimal JRE 21 runtime
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-ENV DB_PATH=/app/data/daily_translate.db \
-    PORT=8000
+ENV PORT=8000
 COPY --from=build /app/target/dailytranslate-backend-1.0.0.jar app.jar
-RUN mkdir -p /app/data /app/covers
+RUN mkdir -p /app/covers
 EXPOSE 8000
 ENTRYPOINT ["java", "-jar", "app.jar"]
