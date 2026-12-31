@@ -26,6 +26,30 @@ const ROUTES = [
     body: "Thực hành nói tiếng Anh cùng bé Robot AI với nhận diện giọng nói miễn phí trên trình duyệt, nhận chấm điểm chi tiết và gợi ý câu tự nhiên sau mỗi 3 lượt nói.",
   },
   {
+    route: "/nghe-chep",
+    title: "Nghe Chép Chính Tả Tiếng Anh | DailyTranslate",
+    description:
+      "Nghe chép từng câu tiếng Anh rút từ bài dịch của bạn với tự lặp lại, tốc độ linh hoạt và gợi ý che sao từng từ.",
+    heading: "Nghe Chép Chính Tả Tiếng Anh",
+    body: "Luyện nghe và gõ lại từng câu tiếng Anh rút ra từ chính các bài dịch D2R đã hoàn thành, kèm chế độ tự lặp lại và gợi ý che sao từng từ.",
+  },
+  {
+    route: "/cloze-sprint",
+    title: "Cloze Sprint — Đục Lỗ Phản Xạ | DailyTranslate",
+    description:
+      "Luyện điền từ và collocation qua 3 kỹ năng Đọc, Nghe, Nói với giải nghĩa cả 4 đáp án nhiễu kiểu Clozemaster.",
+    heading: "Cloze Sprint — Đục Lỗ Phản Xạ",
+    body: "Kiểm tra nhanh collocation và từ vựng từ kho thẻ nhớ qua 3 chế độ Đọc, Nghe và Nói với giải thích đối chiếu cả 4 đáp án.",
+  },
+  {
+    route: "/shadowing",
+    title: "Shadowing & Phản Xạ Nói Rảnh Tay | DailyTranslate",
+    description:
+      "Luyện nói nhại theo từng câu với chế độ Tập trung kiểm tra khớp từ và chế độ Rảnh tay khi di chuyển kiểu Glossika.",
+    heading: "Shadowing & Phản Xạ Nói Rảnh Tay",
+    body: "Chuyển hóa câu dịch viết thành phản xạ nói tự động qua chế độ Tập trung (kiểm tra khớp từ) và chế độ Rảnh tay (Việt → nghỉ nói → Anh).",
+  },
+  {
     route: "/dich-nhanh",
     title: "Dịch Nhanh Việt ↔ Anh & Giải Thích Từ Vựng | DailyTranslate",
     description:

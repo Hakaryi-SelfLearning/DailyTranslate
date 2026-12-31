@@ -12,10 +12,13 @@ import { StreakCalendarDialog } from "./components/StreakCalendarDialog";
 import { useTheme } from "./hooks/useTheme";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { AuthPage } from "./pages/AuthPage";
+import { ClozeSprintPage } from "./pages/ClozeSprintPage";
+import { DictationPage } from "./pages/DictationPage";
 import { FlashcardsPage } from "./pages/FlashcardsPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { PublicLessonPage } from "./pages/PublicLessonPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ShadowingPage } from "./pages/ShadowingPage";
 import { SpeakingPage } from "./pages/SpeakingPage";
 import { TranslatePage } from "./pages/TranslatePage";
 import { WorkspacePage } from "./pages/WorkspacePage";
@@ -293,6 +296,18 @@ export function App() {
 
               {activeTab === "speaking" && (
                 <SpeakingPage onRefreshStreak={refreshStreak} />
+              )}
+
+              {activeTab === "dictation" && (
+                <DictationPage lessons={lessons} onRefreshStreak={refreshStreak} />
+              )}
+
+              {activeTab === "cloze" && (
+                <ClozeSprintPage lessons={lessons} onRefreshStreak={refreshStreak} />
+              )}
+
+              {activeTab === "shadowing" && (
+                <ShadowingPage lessons={lessons} onRefreshStreak={refreshStreak} />
               )}
 
               {activeTab === "translate" && <TranslatePage />}

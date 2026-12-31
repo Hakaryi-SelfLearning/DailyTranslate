@@ -7,6 +7,9 @@ import { spawnNeonRipple } from "../../utils/interactiveEffects";
 export type NavTab =
   | "workspace"
   | "speaking"
+  | "dictation"
+  | "cloze"
+  | "shadowing"
   | "translate"
   | "library"
   | "flashcards"
@@ -32,6 +35,9 @@ const SIDEBAR_COLLAPSED_KEY = "dt_sidebar_collapsed";
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: string }> = [
   { id: "workspace", label: "Luyện Dịch", icon: "edit_note" },
   { id: "speaking", label: "Luyện Nói", icon: "record_voice_over" },
+  { id: "dictation", label: "Nghe Chép", icon: "hearing" },
+  { id: "cloze", label: "Cloze Sprint", icon: "quiz" },
+  { id: "shadowing", label: "Shadowing", icon: "spatial_audio_off" },
   { id: "translate", label: "Dịch Nhanh", icon: "bolt" },
   { id: "library", label: "Kho Bài Học", icon: "menu_book" },
   { id: "flashcards", label: "Ôn Tập & Thẻ Nhớ", icon: "style" },

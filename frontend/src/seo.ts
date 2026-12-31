@@ -20,6 +20,24 @@ export const TAB_SEO_MAP: Record<NavTab, RouteSeoMeta> = {
     description:
       "Giao tiếp tiếng Anh trực tiếp với AI theo chủ đề, nhận đánh giá chi tiết về ngữ pháp, từ vựng và độ tự nhiên sau mỗi 3 câu nói.",
   },
+  dictation: {
+    path: "/nghe-chep",
+    title: "Nghe Chép Chính Tả Tiếng Anh | DailyTranslate",
+    description:
+      "Nghe chép từng câu tiếng Anh rút từ bài dịch của bạn với tự lặp lại, tốc độ linh hoạt và gợi ý che sao từng từ.",
+  },
+  cloze: {
+    path: "/cloze-sprint",
+    title: "Cloze Sprint — Đục Lỗ Phản Xạ | DailyTranslate",
+    description:
+      "Luyện điền từ và collocation qua 3 kỹ năng Đọc, Nghe, Nói với giải nghĩa cả 4 đáp án nhiễu kiểu Clozemaster.",
+  },
+  shadowing: {
+    path: "/shadowing",
+    title: "Shadowing & Phản Xạ Nói Rảnh Tay | DailyTranslate",
+    description:
+      "Luyện nói nhại theo từng câu với chế độ Tập trung kiểm tra khớp từ và chế độ Rảnh tay khi di chuyển kiểu Glossika.",
+  },
   translate: {
     path: "/dich-nhanh",
     title: "Dịch Nhanh Việt ↔ Anh & Giải Thích Từ Vựng | DailyTranslate",
@@ -63,6 +81,9 @@ const PATH_TO_TAB: Record<string, NavTab> = {
   "/": "workspace",
   "/luyen-dich": "workspace",
   "/luyen-noi": "speaking",
+  "/nghe-chep": "dictation",
+  "/cloze-sprint": "cloze",
+  "/shadowing": "shadowing",
   "/dich-nhanh": "translate",
   "/kho-bai-hoc": "library",
   "/the-nho": "flashcards",
