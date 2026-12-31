@@ -240,6 +240,34 @@ public class SupabaseClient {
         return deleteReq(url + "/rest/v1/dt_speaking_sessions?id=eq." + enc(sessionId) + "&user_id=eq." + enc(scope), supaKey);
     }
 
+    public List<Map<String, Object>> fetchStudyLogs(String supaUrl, String supaKey, String userId) {
+        return fetchList(supaUrl, supaKey, "dt_study_logs", userId, "study_date,actions_count,updated_at", null);
+    }
+
+    public List<Map<String, Object>> fetchAttempts(String supaUrl, String supaKey, String userId) {
+        return fetchList(
+                supaUrl, supaKey, "dt_attempts", userId,
+                "id,lesson_title,round,user_translation,mqm_errors_json,score_summary_json,native_polish,reference_translation,target_sentence,created_at",
+                "created_at.asc"
+        );
+    }
+
+    public List<Map<String, Object>> fetchFlashcards(String supaUrl, String supaKey, String userId) {
+        return fetchList(
+                supaUrl, supaKey, "dt_flashcards", userId,
+                "id,lesson_title,front_vi,back_en,pos,note,anki_synced,created_at",
+                "created_at.asc"
+        );
+    }
+
+    public List<Map<String, Object>> fetchSpeakingSessions(String supaUrl, String supaKey, String userId) {
+        return fetchList(
+                supaUrl, supaKey, "dt_speaking_sessions", userId,
+                "id,topic,level,eval_interval,turns_count,messages_json,evaluations_json,created_at,updated_at",
+                "updated_at.desc"
+        );
+    }
+
     public List<Map<String, Object>> fetchList(String supaUrl, String supaKey, String table, String userId, String select, String order) {
         if (isGuest(userId)) return List.of();
         String url = cleanUrl(supaUrl);

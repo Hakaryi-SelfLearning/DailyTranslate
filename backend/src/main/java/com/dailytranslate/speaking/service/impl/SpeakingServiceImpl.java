@@ -4,6 +4,7 @@ import com.dailytranslate.analytics.service.StudyLogService;
 import com.dailytranslate.common.exception.ApiException;
 import com.dailytranslate.settings.client.LlmClient;
 import com.dailytranslate.settings.client.SupabaseClient;
+import com.dailytranslate.settings.service.CloudHydrationService;
 import com.dailytranslate.settings.service.SettingsService;
 import com.dailytranslate.speaking.repository.SpeakingRepository;
 import com.dailytranslate.speaking.service.SpeakingService;
@@ -23,6 +24,7 @@ public class SpeakingServiceImpl implements SpeakingService {
     private final LlmClient llmClient;
     private final StudyLogService studyLogService;
     private final SupabaseClient supabaseClient;
+    private final CloudHydrationService cloudHydrationService;
 
     public SpeakingServiceImpl(
             SpeakingRepository speakingRepository,
@@ -30,7 +32,8 @@ public class SpeakingServiceImpl implements SpeakingService {
             SettingsService settingsService,
             LlmClient llmClient,
             StudyLogService studyLogService,
-            SupabaseClient supabaseClient
+            SupabaseClient supabaseClient,
+            CloudHydrationService cloudHydrationService
     ) {
         this.speakingRepository = speakingRepository;
         this.mapper = mapper;
@@ -38,6 +41,7 @@ public class SpeakingServiceImpl implements SpeakingService {
         this.llmClient = llmClient;
         this.studyLogService = studyLogService;
         this.supabaseClient = supabaseClient;
+        this.cloudHydrationService = cloudHydrationService;
     }
 
     @Override
@@ -67,6 +71,7 @@ public class SpeakingServiceImpl implements SpeakingService {
 
     @Override
     public List<Map<String, Object>> listSessions(String uid) {
+        cloudHydrationService.hydrateSpeakingSessions(uid);
         return speakingRepository.findSessionsByUser(uid).stream().map(this::serializeSession).toList();
     }
 

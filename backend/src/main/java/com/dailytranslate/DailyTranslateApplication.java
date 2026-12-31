@@ -19,6 +19,7 @@ public class DailyTranslateApplication {
             // Parameter guarantees schema initialization runs before bootstrapping admin
             if (databaseInitializer != null) {
                 authService.bootstrapAdminFromEnv();
+                databaseInitializer.seedAdminFromResource("local-admin");
             }
         };
     }

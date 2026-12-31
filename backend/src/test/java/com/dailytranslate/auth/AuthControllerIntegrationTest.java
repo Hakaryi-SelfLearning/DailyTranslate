@@ -1,6 +1,7 @@
 package com.dailytranslate.auth;
 
 import com.dailytranslate.auth.service.AuthService;
+import com.dailytranslate.common.config.DatabaseInitializer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +43,9 @@ class AuthControllerIntegrationTest {
     @Autowired
     AuthService authService;
 
+    @Autowired
+    DatabaseInitializer databaseInitializer;
+
     @Test
     void localAuthAndInvalidEmailMapping() throws Exception {
         authService.upsertLocalUser("test-java-u1", "javatest", "Secret#2026!", "Java Learner", "java@test.local", "user");
@@ -71,5 +75,30 @@ class AuthControllerIntegrationTest {
         var session = authService.loginLocal("admin", "RenderAdmin#2026!");
         assertThat(session).isNotNull();
         assertThat(session.get("access_token").toString()).startsWith(AuthService.LOCAL_TOKEN_PREFIX);
+    }
+
+    @Test
+    void adminSeedFromResourcePopulatesLibraryHistoryAndStudyLogs() throws Exception {
+        // Already seeded on startup by ApplicationRunner, so second call is idempotent
+        assertThat(databaseInitializer.seedAdminFromResource("local-admin")).isFalse();
+
+        authService.upsertLocalUser("local-admin", "admin", "SeedCheck#2026!", "Admin", "admin@dailytranslate.local", "admin");
+        var session = authService.loginLocal("admin", "SeedCheck#2026!");
+        String token = session.get("access_token").toString();
+
+        MvcResult lessonsRes = mvc.perform(get("/api/lessons").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(mapper.readTree(lessonsRes.getResponse().getContentAsString()).size()).isGreaterThanOrEqualTo(20);
+
+        MvcResult streakRes = mvc.perform(get("/api/streak").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(mapper.readTree(streakRes.getResponse().getContentAsString()).get("total_days").asInt()).isGreaterThanOrEqualTo(10);
+
+        MvcResult analyticsRes = mvc.perform(get("/api/analytics").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(mapper.readTree(analyticsRes.getResponse().getContentAsString()).get("total_attempts").asInt()).isGreaterThanOrEqualTo(40);
     }
 }

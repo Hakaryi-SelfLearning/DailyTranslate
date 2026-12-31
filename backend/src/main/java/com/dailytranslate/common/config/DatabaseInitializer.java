@@ -1,16 +1,23 @@
 package com.dailytranslate.common.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Component;
 
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -20,6 +27,7 @@ import java.util.Map;
  */
 @Component
 public class DatabaseInitializer {
+    private static final Logger log = LoggerFactory.getLogger(DatabaseInitializer.class);
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final String ankiDefaultUrl;
@@ -391,5 +399,177 @@ public class DatabaseInitializer {
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to seed sample lesson: " + ex.getMessage(), ex);
         }
+    }
+
+    /**
+     * Imports the bundled admin snapshot (or ADMIN_SEED_PATH override) once when the
+     * target user account has no articles yet (e.g., fresh Render ephemeral disk).
+     */
+    public boolean seedAdminFromResource(String userId) {
+        String uid = (userId == null || userId.isBlank()) ? "local-admin" : userId;
+        Integer existing = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM articles WHERE user_id = ?", Integer.class, uid);
+        if (existing != null && existing > 0) {
+            return false;
+        }
+
+        JsonNode payload = loadAdminSeedJson();
+        if (payload == null) {
+            return false;
+        }
+
+        String now = Instant.now().toString();
+        Map<Integer, Integer> articleIdMap = new HashMap<>();
+        for (JsonNode art : payload.path("articles")) {
+            int newArtId = DbHelper.insertAndGetId(
+                    jdbc,
+                    """
+                    INSERT INTO articles (
+                        user_id, title, source_name, source_url, author,
+                        raw_text, word_count, cover_key, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    uid,
+                    art.path("title").asText(""),
+                    art.path("source_name").asText("Tự nhập"),
+                    art.path("source_url").asText(""),
+                    art.path("author").asText("Sưu tầm cá nhân"),
+                    art.path("raw_text").asText(""),
+                    art.path("word_count").asInt(0),
+                    art.path("cover_key").asText(""),
+                    nonBlank(art.path("created_at").asText(""), now)
+            );
+            articleIdMap.put(art.path("id").asInt(), newArtId);
+        }
+
+        Map<Integer, Integer> lessonIdMap = new HashMap<>();
+        for (JsonNode les : payload.path("lessons")) {
+            Integer newArtId = articleIdMap.get(les.path("article_id").asInt());
+            if (newArtId == null) continue;
+            int newLesId = DbHelper.insertAndGetId(
+                    jdbc,
+                    """
+                    INSERT INTO lessons (
+                        article_id, topic_domain, topic_register,
+                        vocab_hints_json, grammar_hints_json, status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    newArtId,
+                    les.path("topic_domain").asText(""),
+                    les.path("topic_register").asText("reflective"),
+                    nonBlank(les.path("vocab_hints_json").asText(""), "[]"),
+                    nonBlank(les.path("grammar_hints_json").asText(""), "[]"),
+                    nonBlank(les.path("status").asText(""), "new"),
+                    nonBlank(les.path("created_at").asText(""), now)
+            );
+            lessonIdMap.put(les.path("id").asInt(), newLesId);
+        }
+
+        for (JsonNode att : payload.path("attempts")) {
+            Integer newLessonId = lessonIdMap.get(att.path("lesson_id").asInt());
+            if (newLessonId == null) continue;
+            jdbc.update(
+                    """
+                    INSERT INTO attempts (
+                        lesson_id, round, user_translation, mqm_errors_json,
+                        score_summary_json, native_polish, reference_translation,
+                        target_sentence, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    newLessonId,
+                    att.path("round").asInt(1),
+                    att.path("user_translation").asText(""),
+                    nonBlank(att.path("mqm_errors_json").asText(""), "[]"),
+                    nonBlank(att.path("score_summary_json").asText(""), "{}"),
+                    att.path("native_polish").asText(""),
+                    att.path("reference_translation").asText(""),
+                    att.path("target_sentence").asText(""),
+                    nonBlank(att.path("created_at").asText(""), now)
+            );
+        }
+
+        for (JsonNode card : payload.path("flashcards")) {
+            Integer newLessonId = lessonIdMap.get(card.path("lesson_id").asInt());
+            if (newLessonId == null) continue;
+            jdbc.update(
+                    """
+                    INSERT INTO flashcards (
+                        user_id, lesson_id, front_vi, back_en, pos,
+                        note, anki_synced, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    uid,
+                    newLessonId,
+                    card.path("front_vi").asText(""),
+                    card.path("back_en").asText(""),
+                    card.path("pos").asText(""),
+                    card.path("note").asText(""),
+                    card.path("anki_synced").asInt(0),
+                    nonBlank(card.path("created_at").asText(""), now)
+            );
+        }
+
+        for (JsonNode src : payload.path("rss_sources")) {
+            jdbc.update(
+                    """
+                    INSERT OR IGNORE INTO rss_sources (
+                        user_id, name, url, description, category, auto_fetch, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    uid,
+                    src.path("name").asText(""),
+                    src.path("url").asText(""),
+                    src.path("description").asText(""),
+                    nonBlank(src.path("category").asText(""), "Đời sống"),
+                    src.path("auto_fetch").asInt(1),
+                    nonBlank(src.path("created_at").asText(""), now)
+            );
+        }
+
+        for (JsonNode entry : payload.path("user_study_logs")) {
+            jdbc.update(
+                    """
+                    INSERT OR IGNORE INTO user_study_logs (
+                        user_id, study_date, actions_count, updated_at
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    uid,
+                    entry.path("study_date").asText(""),
+                    Math.max(1, entry.path("actions_count").asInt(1)),
+                    nonBlank(entry.path("updated_at").asText(""), now)
+            );
+        }
+
+        log.info("Seeded {} articles, {} lessons, {} attempts, {} study logs for {}",
+                articleIdMap.size(), lessonIdMap.size(), payload.path("attempts").size(),
+                payload.path("user_study_logs").size(), uid);
+        return true;
+    }
+
+    private JsonNode loadAdminSeedJson() {
+        String envPath = System.getenv("ADMIN_SEED_PATH");
+        if (envPath != null && !envPath.isBlank()) {
+            Path p = Path.of(envPath.trim());
+            if (Files.isRegularFile(p)) {
+                try (InputStream in = Files.newInputStream(p)) {
+                    return mapper.readTree(in);
+                } catch (Exception ex) {
+                    log.warn("Failed to read ADMIN_SEED_PATH {}: {}", p, ex.getMessage());
+                }
+            }
+        }
+        try (InputStream in = DatabaseInitializer.class.getResourceAsStream("/seed_data/admin_seed.json")) {
+            if (in == null) {
+                return null;
+            }
+            return mapper.readTree(in);
+        } catch (Exception ex) {
+            log.warn("Failed to load classpath /seed_data/admin_seed.json: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private String nonBlank(String value, String fallback) {
+        return (value == null || value.isBlank()) ? fallback : value;
     }
 }

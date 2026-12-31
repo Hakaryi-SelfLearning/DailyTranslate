@@ -10,6 +10,7 @@ import com.dailytranslate.lesson.service.LessonService;
 import com.dailytranslate.lesson.service.VietnameseChunkerService;
 import com.dailytranslate.settings.client.LlmClient;
 import com.dailytranslate.settings.client.SupabaseClient;
+import com.dailytranslate.settings.service.CloudHydrationService;
 import com.dailytranslate.settings.service.SettingsService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,6 +32,7 @@ public class LessonServiceImpl implements LessonService {
     private final RssClient rssClient;
     private final StudyLogService studyLogService;
     private final SupabaseClient supabaseClient;
+    private final CloudHydrationService cloudHydrationService;
 
     public LessonServiceImpl(
             LessonRepository lessonRepository,
@@ -41,7 +43,8 @@ public class LessonServiceImpl implements LessonService {
             VietnameseChunkerService chunker,
             RssClient rssClient,
             StudyLogService studyLogService,
-            SupabaseClient supabaseClient
+            SupabaseClient supabaseClient,
+            CloudHydrationService cloudHydrationService
     ) {
         this.lessonRepository = lessonRepository;
         this.mapper = mapper;
@@ -52,11 +55,13 @@ public class LessonServiceImpl implements LessonService {
         this.rssClient = rssClient;
         this.studyLogService = studyLogService;
         this.supabaseClient = supabaseClient;
+        this.cloudHydrationService = cloudHydrationService;
     }
 
     @Override
     public List<Map<String, Object>> listLessons(String uid) {
         dbInit.ensureUserSeeded(uid);
+        cloudHydrationService.hydrateAttempts(uid);
         return lessonRepository.findLessonsByUser(uid).stream().map(this::serializeLesson).toList();
     }
 

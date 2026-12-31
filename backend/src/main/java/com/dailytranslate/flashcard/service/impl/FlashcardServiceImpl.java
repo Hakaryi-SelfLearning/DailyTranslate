@@ -6,6 +6,7 @@ import com.dailytranslate.flashcard.repository.FlashcardRepository;
 import com.dailytranslate.flashcard.service.FlashcardService;
 import com.dailytranslate.settings.client.LlmClient;
 import com.dailytranslate.settings.client.SupabaseClient;
+import com.dailytranslate.settings.service.CloudHydrationService;
 import com.dailytranslate.settings.service.SettingsService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,23 +23,27 @@ public class FlashcardServiceImpl implements FlashcardService {
     private final AnkiClient ankiClient;
     private final SupabaseClient supabaseClient;
     private final LlmClient llmClient;
+    private final CloudHydrationService cloudHydrationService;
 
     public FlashcardServiceImpl(
             FlashcardRepository flashcardRepository,
             SettingsService settingsService,
             AnkiClient ankiClient,
             SupabaseClient supabaseClient,
-            LlmClient llmClient
+            LlmClient llmClient,
+            CloudHydrationService cloudHydrationService
     ) {
         this.flashcardRepository = flashcardRepository;
         this.settingsService = settingsService;
         this.ankiClient = ankiClient;
         this.supabaseClient = supabaseClient;
         this.llmClient = llmClient;
+        this.cloudHydrationService = cloudHydrationService;
     }
 
     @Override
     public List<Map<String, Object>> listFlashcards(String uid) {
+        cloudHydrationService.hydrateFlashcards(uid);
         return flashcardRepository.findFlashcardsByUser(uid).stream().map(r -> Map.<String, Object>of(
                 "id", r.get("id"),
                 "lesson_id", r.get("lesson_id"),
@@ -141,6 +146,7 @@ public class FlashcardServiceImpl implements FlashcardService {
     @Override
     @SuppressWarnings("unchecked")
     public Map<String, Object> syncSupabase(String uid) {
+        cloudHydrationService.hydrateFlashcards(uid);
         Map<String, String> cfg = settingsService.getSettings(uid);
         boolean hasOwn = settingsService.hasPersonalSupabase(uid);
         List<Map<String, Object>> rows = flashcardRepository.findFlashcardsByUser(uid);

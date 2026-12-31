@@ -8,6 +8,7 @@ import com.dailytranslate.common.config.DatabaseInitializer;
 import com.dailytranslate.common.exception.ApiException;
 import com.dailytranslate.settings.client.LlmClient;
 import com.dailytranslate.settings.client.SupabaseClient;
+import com.dailytranslate.settings.service.CloudHydrationService;
 import com.dailytranslate.settings.service.SettingsService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,6 +32,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     private final LlmClient llmClient;
     private final AchievementsService achievementsService;
     private final SupabaseClient supabaseClient;
+    private final CloudHydrationService cloudHydrationService;
 
     public AnalyticsServiceImpl(
             AnalyticsRepository analyticsRepository,
@@ -40,7 +42,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
             StudyLogService studyLogService,
             LlmClient llmClient,
             AchievementsService achievementsService,
-            SupabaseClient supabaseClient
+            SupabaseClient supabaseClient,
+            CloudHydrationService cloudHydrationService
     ) {
         this.analyticsRepository = analyticsRepository;
         this.mapper = mapper;
@@ -50,10 +53,12 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         this.llmClient = llmClient;
         this.achievementsService = achievementsService;
         this.supabaseClient = supabaseClient;
+        this.cloudHydrationService = cloudHydrationService;
     }
 
     @Override
     public Map<String, Object> getStreak(String uid) {
+        cloudHydrationService.hydrateStudyLogs(uid);
         return studyLogService.computeStreak(uid);
     }
 
@@ -68,6 +73,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     @Override
     public Map<String, Object> getAnalytics(String uid) {
+        cloudHydrationService.hydrateAttempts(uid);
+        cloudHydrationService.hydrateFlashcards(uid);
         int completed = analyticsRepository.countCompletedLessons(uid, false);
         int totalLessons = analyticsRepository.countTotalLessons(uid, false);
         int totalFlashcards = analyticsRepository.countFlashcards(uid);
@@ -251,6 +258,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     @Override
     public Map<String, Object> getProfile(String uid, Map<String, String> userInfo) {
         dbInit.ensureUserSeeded(uid);
+        cloudHydrationService.hydrateAll(uid);
         return achievementsService.evaluateProfile(uid, userInfo);
     }
 
