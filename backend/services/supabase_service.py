@@ -184,6 +184,10 @@ async def push_decks_to_supabase(
     }
 
 
+def _is_guest_scope(user_id: str | None) -> bool:
+    return bool(user_id and user_id.startswith("guest_"))
+
+
 async def upsert_study_log_to_supabase(
     supabase_url: str,
     supabase_key: str,
@@ -193,6 +197,8 @@ async def upsert_study_log_to_supabase(
     updated_at: str,
 ) -> bool:
     """Persist a single user study check-in row to Supabase dt_study_logs. Non-fatal on error."""
+    if _is_guest_scope(user_id):
+        return False
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     if not url or not key or not study_date:
@@ -229,6 +235,8 @@ async def fetch_study_logs_from_supabase(
     user_id: str,
 ) -> list[dict[str, Any]]:
     """Fetch persisted study check-in rows for a user from Supabase dt_study_logs. Non-fatal on error."""
+    if _is_guest_scope(user_id):
+        return []
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     if not url or not key:
@@ -279,6 +287,8 @@ async def upsert_attempt_to_supabase(
     created_at: str,
 ) -> bool:
     """Persist a single translation attempt to Supabase dt_attempts. Non-fatal on error."""
+    if _is_guest_scope(user_id):
+        return False
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     clean_title = (lesson_title or "").strip()
@@ -323,6 +333,8 @@ async def fetch_attempts_from_supabase(
     user_id: str,
 ) -> list[dict[str, Any]]:
     """Fetch persisted translation attempts for a user from Supabase dt_attempts. Non-fatal on error."""
+    if _is_guest_scope(user_id):
+        return []
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     if not url or not key:
@@ -359,6 +371,8 @@ async def upsert_speaking_session_to_supabase(
     session_row: dict[str, Any],
 ) -> bool:
     """Persist a speaking session (messages + evaluations) to Supabase dt_speaking_sessions."""
+    if _is_guest_scope(user_id):
+        return False
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     session_id = str(session_row.get("id") or "").strip()
@@ -402,6 +416,8 @@ async def fetch_speaking_sessions_from_supabase(
     user_id: str,
 ) -> list[dict[str, Any]]:
     """Fetch recent speaking sessions for a user from Supabase dt_speaking_sessions."""
+    if _is_guest_scope(user_id):
+        return []
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     if not url or not key:
@@ -438,6 +454,8 @@ async def delete_speaking_session_from_supabase(
     session_id: str,
 ) -> bool:
     """Delete a speaking session from Supabase dt_speaking_sessions."""
+    if _is_guest_scope(user_id):
+        return False
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     if not url or not key or not session_id:
@@ -474,6 +492,8 @@ async def upsert_flashcard_to_supabase(
     created_at: str,
 ) -> bool:
     """Persist a pending flashcard to Supabase dt_flashcards. Non-fatal on error."""
+    if _is_guest_scope(user_id):
+        return False
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     clean_en = (back_en or "").strip()
@@ -517,6 +537,8 @@ async def fetch_flashcards_from_supabase(
     user_id: str,
 ) -> list[dict[str, Any]]:
     """Fetch persisted pending flashcards for a user from Supabase dt_flashcards. Non-fatal on error."""
+    if _is_guest_scope(user_id):
+        return []
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     if not url or not key:
@@ -549,6 +571,8 @@ async def delete_flashcard_from_supabase(
     back_en: str,
 ) -> bool:
     """Delete a single pending flashcard from Supabase dt_flashcards. Non-fatal on error."""
+    if _is_guest_scope(user_id):
+        return False
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     clean_en = (back_en or "").strip()
@@ -575,6 +599,8 @@ async def delete_all_flashcards_from_supabase(
     user_id: str,
 ) -> bool:
     """Delete all pending flashcards for a user from Supabase dt_flashcards. Non-fatal on error."""
+    if _is_guest_scope(user_id):
+        return False
     url = _clean_url(supabase_url)
     key = supabase_key.strip()
     if not url or not key:

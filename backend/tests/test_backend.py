@@ -959,6 +959,114 @@ def test_flashcard_supabase_upsert_hydrate_and_delete(tmp_path, monkeypatch):
     assert "carve out time" not in fake_remote
 
 
+def test_guest_id_isolation_and_auto_seed(tmp_path, monkeypatch):
+    import main as main_mod
+    from database import init_db
+
+    db_file = str(tmp_path / "guest_iso.db")
+    init_db(db_file)
+    monkeypatch.setattr("database.DB_PATH", db_file)
+
+    client = TestClient(main_mod.app)
+    g1 = {"X-Guest-Id": "guest_alice_123456"}
+    g2 = {"X-Guest-Id": "guest_bob_987654"}
+
+    # Auto-seeded sample lessons for each guest independently
+    l1 = client.get("/api/lessons", headers=g1).json()
+    l2 = client.get("/api/lessons", headers=g2).json()
+    assert len(l1) >= 2
+    assert len(l2) >= 2
+    assert {x["id"] for x in l1}.isdisjoint({x["id"] for x in l2})
+
+    # Guest 1 creates a flashcard and a speaking session
+    c1 = client.post(
+        "/api/flashcards",
+        headers=g1,
+        json={"front_vi": "tập trung", "back_en": "lock in focus", "pos": "cụm từ", "note": ""},
+    )
+    assert c1.status_code == 200
+    s1 = client.post(
+        "/api/speaking/start",
+        headers=g1,
+        json={"topic": "Tán gẫu tự do", "level": "A2-B1", "eval_interval": 3},
+    )
+    assert s1.status_code == 200
+
+    # Guest 2 MUST NOT see Guest 1's flashcards or speaking sessions
+    assert client.get("/api/flashcards", headers=g2).json() == []
+    assert client.get("/api/speaking/sessions", headers=g2).json() == []
+    assert len(client.get("/api/flashcards", headers=g1).json()) == 1
+    assert len(client.get("/api/speaking/sessions", headers=g1).json()) == 1
+
+
+def test_non_admin_without_personal_supabase_skips_shared_push(tmp_path, monkeypatch):
+    import main as main_mod
+    from database import get_connection, init_db
+    from services.auth_service import upsert_local_user
+
+    db_file = str(tmp_path / "supa_guard.db")
+    init_db(db_file)
+    monkeypatch.setattr("database.DB_PATH", db_file)
+    monkeypatch.setenv("SUPABASE_URL", "https://shared-admin.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "sb_shared_secret")
+
+    pushed = {"called": False}
+
+    async def fake_push(url, key, decks):
+        pushed["called"] = True
+        return {"decks_synced": len(decks), "cards_synced": 1}
+
+    monkeypatch.setattr(main_mod, "push_decks_to_supabase", fake_push)
+
+    conn = get_connection(db_file)
+    try:
+        upsert_local_user(
+            conn,
+            user_id="regular-user-123",
+            username="reguser",
+            password="RegUser#2026!",
+            full_name="Regular User",
+            email="reguser@gmail.com",
+            role="user",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    client = TestClient(main_mod.app)
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "reguser", "password": "RegUser#2026!"},
+    )
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    lessons = client.get("/api/lessons", headers=headers).json()
+    assert len(lessons) >= 1
+    client.post(
+        "/api/flashcards",
+        headers=headers,
+        json={"lesson_id": lessons[0]["id"], "front_vi": "đều đặn", "back_en": "stay consistent"},
+    )
+    res = client.post("/api/flashcards/sync-supabase", headers=headers, json={})
+    assert res.status_code == 200
+    assert res.json()["supabase_synced"] is False
+    assert pushed["called"] is False
+
+
+def test_invalid_email_error_localized_vietnamese():
+    import httpx
+    from services.auth_service import _map_supabase_error
+
+    resp = httpx.Response(
+        400,
+        json={"msg": 'Email address "dt.audit.311226.01@example.com" is invalid'},
+    )
+    mapped = _map_supabase_error(resp)
+    assert "không hợp lệ" in mapped.lower()
+
+
+
 
 
 

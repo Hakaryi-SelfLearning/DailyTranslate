@@ -31,6 +31,7 @@ interface WorkspacePageProps {
   onGoToFlashcards: () => void;
   streak: StreakInfo | null;
   onRefreshStreak: () => Promise<void>;
+  userId?: string | null;
 }
 
 function formatFriendlyErrorCategory(category: string): string {
@@ -55,7 +56,9 @@ export function WorkspacePage({
   onGoToFlashcards,
   streak: _streak,
   onRefreshStreak,
+  userId,
 }: WorkspacePageProps) {
+  const scopeKey = userId || "guest";
   const reduced = useReducedMotion();
   const lesson = useMemo(
     () => lessons.find((l) => l.id === selectedLessonId) ?? lessons[0] ?? null,
@@ -224,14 +227,14 @@ export function WorkspacePage({
     if (!lesson) return;
     try {
       if (lastSavedLessonRef.current !== lesson.id) {
-        const savedIdx = Number(localStorage.getItem(`dt_sentence_idx_${lesson.id}`));
+        const savedIdx = Number(localStorage.getItem(`dt_sentence_idx_${scopeKey}_${lesson.id}`));
         const maxIdx = Math.max(0, sentences.length - 1);
         const restoredIdx =
           Number.isInteger(savedIdx) && savedIdx >= 0 ? Math.min(savedIdx, maxIdx) : 0;
         lastSavedLessonRef.current = lesson.id;
         setActiveSentenceIdx(restoredIdx);
       } else {
-        localStorage.setItem(`dt_sentence_idx_${lesson.id}`, String(activeSentenceIdx));
+        localStorage.setItem(`dt_sentence_idx_${scopeKey}_${lesson.id}`, String(activeSentenceIdx));
       }
     } catch {
       // Ignore storage errors
@@ -248,8 +251,8 @@ export function WorkspacePage({
 
     const storageKey =
       focusMode === "sentence"
-        ? `dt_draft_${lesson.id}_s_${activeSentenceIdx}`
-        : `dt_draft_${lesson.id}`;
+        ? `dt_draft_${scopeKey}_${lesson.id}_s_${activeSentenceIdx}`
+        : `dt_draft_${scopeKey}_${lesson.id}`;
     const savedLocal = localStorage.getItem(storageKey);
     const latestMatch = matchingAttempts[matchingAttempts.length - 1];
     const r1 = [...matchingAttempts].reverse().find((a) => a.round === 1);
@@ -342,8 +345,8 @@ export function WorkspacePage({
     if (lesson) {
       const key =
         focusMode === "sentence"
-          ? `dt_draft_${lesson.id}_s_${activeSentenceIdx}`
-          : `dt_draft_${lesson.id}`;
+          ? `dt_draft_${scopeKey}_${lesson.id}_s_${activeSentenceIdx}`
+          : `dt_draft_${scopeKey}_${lesson.id}`;
       localStorage.setItem(key, val);
     }
   };

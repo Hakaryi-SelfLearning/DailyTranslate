@@ -254,7 +254,7 @@ export function App() {
           onLogout={handleLogout}
         />
 
-        <main className="flex-1 min-w-0 max-w-[1280px] w-full mx-auto px-gutter-md sm:px-page-margin py-gutter-lg pb-24 flex flex-col gap-gutter-lg">
+        <main className="flex-1 min-w-0 max-w-[1280px] w-full mx-auto px-gutter-md sm:px-page-margin py-gutter-lg pb-28 flex flex-col gap-gutter-lg">
           {backendError && (
             <div
               role="alert"
@@ -277,7 +277,7 @@ export function App() {
               onBackToLibrary={() => setActiveTab("library")}
             />
           ) : (
-            <>
+            <div key={activeUserId ?? "guest"} className="contents">
               {activeTab === "workspace" && (
                 <WorkspacePage
                   lessons={lessons}
@@ -287,6 +287,7 @@ export function App() {
                   onGoToFlashcards={() => setActiveTab("flashcards")}
                   streak={streak}
                   onRefreshStreak={refreshStreak}
+                  userId={activeUserId}
                 />
               )}
 
@@ -312,7 +313,7 @@ export function App() {
               {activeTab === "analytics" && <AnalyticsPage />}
 
               {activeTab === "settings" && <SettingsPage onAnkiStatusChange={setAnkiConnected} />}
-            </>
+            </div>
           )}
         </main>
 

@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -93,6 +94,20 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+_CURRENT_GUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("_CURRENT_GUEST_ID", default="")
+_GUEST_ID_RE = re.compile(r"^guest_[a-zA-Z0-9_-]{8,48}$")
+
+
+@app.middleware("http")
+async def attach_guest_id_middleware(request: Request, call_next: Any) -> Any:
+    raw_gid = (request.headers.get("X-Guest-Id") or "").strip()
+    valid_gid = raw_gid if _GUEST_ID_RE.match(raw_gid) else ""
+    token = _CURRENT_GUEST_ID.set(valid_gid)
+    try:
+        return await call_next(request)
+    finally:
+        _CURRENT_GUEST_ID.reset(token)
+
 
 @app.on_event("startup")
 def on_startup() -> None:
@@ -142,7 +157,36 @@ async def get_current_user(request: Request) -> dict[str, str] | None:
 
 
 def _user_id(user: dict[str, str] | None) -> str:
-    return user["id"] if user else ""
+    return user["id"] if user else _CURRENT_GUEST_ID.get()
+
+
+def _is_ephemeral_guest(uid: str) -> bool:
+    return bool(uid and uid.startswith("guest_"))
+
+
+def _ensure_user_seeded(conn: Any, uid: str) -> None:
+    if not uid or uid == "local-admin":
+        return
+    art_count = conn.execute(
+        "SELECT COUNT(*) FROM articles WHERE user_id = ? AND source_name != 'Dịch Nhanh'",
+        (uid,),
+    ).fetchone()[0]
+    rss_count = conn.execute(
+        "SELECT COUNT(*) FROM rss_sources WHERE user_id = ?",
+        (uid,),
+    ).fetchone()[0]
+    if art_count == 0 or rss_count == 0:
+        seed_sample_data(user_id=uid)
+
+
+def _has_personal_supabase(conn: Any, uid: str) -> bool:
+    scope_id = uid or "guest"
+    rows = conn.execute(
+        "SELECT key, value FROM user_settings WHERE user_id = ? AND key IN ('supabase_url', 'supabase_key')",
+        (scope_id,),
+    ).fetchall()
+    kv = {r["key"]: (r["value"] or "").strip() for r in rows}
+    return bool(kv.get("supabase_url") and kv.get("supabase_key"))
 
 
 def _get_settings_dict(conn: Any, user_id: str = "") -> dict[str, str]:
@@ -751,6 +795,12 @@ async def auth_refresh(payload: AuthRefreshRequest) -> dict[str, Any]:
 
 @app.get("/api/auth/me")
 async def auth_me(user: dict[str, str] | None = Depends(get_current_user)) -> dict[str, Any]:
+    if user and user.get("id"):
+        conn = get_connection()
+        try:
+            _ensure_user_seeded(conn, user["id"])
+        finally:
+            conn.close()
     return {"user": user}
 
 
@@ -937,7 +987,7 @@ _FLASHCARDS_SYNCED_USERS: set[str] = set()
 
 
 async def _hydrate_flashcards_from_supabase(conn: Any, uid: str) -> None:
-    if uid in _FLASHCARDS_SYNCED_USERS:
+    if _is_ephemeral_guest(uid) or uid in _FLASHCARDS_SYNCED_USERS:
         return
     cfg = _get_settings_dict(conn, uid)
     remote_rows = await fetch_flashcards_from_supabase(
@@ -1005,7 +1055,7 @@ async def _hydrate_flashcards_from_supabase(conn: Any, uid: str) -> None:
 
 
 async def _hydrate_attempts_from_supabase(conn: Any, uid: str) -> None:
-    if uid in _ATTEMPTS_SYNCED_USERS:
+    if _is_ephemeral_guest(uid) or uid in _ATTEMPTS_SYNCED_USERS:
         return
     cfg = _get_settings_dict(conn, uid)
     remote_rows = await fetch_attempts_from_supabase(
@@ -1105,6 +1155,7 @@ async def list_lessons(user: dict[str, str] | None = Depends(get_current_user)) 
     uid = _user_id(user)
     conn = get_connection()
     try:
+        _ensure_user_seeded(conn, uid)
         await _hydrate_attempts_from_supabase(conn, uid)
         rows = conn.execute(
             """
@@ -1247,6 +1298,7 @@ def get_rss_sources(user: dict[str, str] | None = Depends(get_current_user)) -> 
     uid = _user_id(user)
     conn = get_connection()
     try:
+        _ensure_user_seeded(conn, uid)
         rows = conn.execute(
             "SELECT * FROM rss_sources WHERE user_id = ? ORDER BY id ASC", (uid,)
         ).fetchall()
@@ -2126,7 +2178,7 @@ async def get_streak(user: dict[str, str] | None = Depends(get_current_user)) ->
     uid = _user_id(user)
     conn = get_connection()
     try:
-        if uid not in _STREAK_SYNCED_USERS:
+        if not _is_ephemeral_guest(uid) and uid not in _STREAK_SYNCED_USERS:
             cfg = _get_settings_dict(conn, uid)
             supa_url = cfg.get("supabase_url", "")
             supa_key = cfg.get("supabase_key", "")
@@ -2215,6 +2267,7 @@ async def sync_flashcards_supabase(
     try:
         await _hydrate_flashcards_from_supabase(conn, uid)
         cfg = _get_settings_dict(conn, uid)
+        has_own_supabase = _has_personal_supabase(conn, uid)
         if payload.card_ids:
             placeholders = ",".join("?" for _ in payload.card_ids)
             rows = conn.execute(
@@ -2338,11 +2391,14 @@ async def sync_flashcards_supabase(
 
     supa_url = cfg.get("supabase_url", "").strip()
     supa_key = cfg.get("supabase_key", "").strip()
+    allow_supabase_push = bool(supa_url and supa_key) and (
+        uid in ("", "local-admin") or has_own_supabase
+    )
     supabase_synced = False
     deleted_count = 0
     message = f"Đã gom {total_cards} thẻ thành {len(decks)} chủ đề!"
 
-    if supa_url and supa_key:
+    if allow_supabase_push:
         try:
             res = await push_decks_to_supabase(supa_url, supa_key, decks)
             supabase_synced = True
@@ -2367,7 +2423,7 @@ async def sync_flashcards_supabase(
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
     else:
-        message += " (Chưa cấu hình Supabase nên chỉ xem trước trên web — hãy nhập Supabase URL & Key trong Cài đặt để đồng bộ sang điện thoại.)"
+        message += " (Tài khoản của bạn chưa cấu hình Supabase cá nhân nên chỉ xem trước trên web — hãy nhập Supabase URL & Key riêng trong Cài đặt để đồng bộ sang điện thoại mà không lẫn dữ liệu.)"
 
     return {
         "decks": decks,
@@ -3058,7 +3114,7 @@ def _serialize_speaking_session(row: Any) -> dict[str, Any]:
 
 
 async def _hydrate_speaking_sessions_from_supabase(conn: Any, uid: str) -> None:
-    if uid in _SPEAKING_SYNCED_USERS:
+    if _is_ephemeral_guest(uid) or uid in _SPEAKING_SYNCED_USERS:
         return
     cfg = _get_settings_dict(conn, uid)
     remote_rows = await fetch_speaking_sessions_from_supabase(

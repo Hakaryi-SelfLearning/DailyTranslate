@@ -87,8 +87,13 @@ def _map_supabase_error(resp: httpx.Response) -> str:
         return "Email này đã được đăng ký. Hãy chuyển sang tab Đăng nhập."
     if "password should be at least" in lower or "weak_password" in lower:
         return "Mật khẩu cần có ít nhất 8 ký tự."
-    if "unable to validate email" in lower or "invalid format" in lower:
-        return "Địa chỉ email không hợp lệ."
+    if (
+        "unable to validate email" in lower
+        or "invalid format" in lower
+        or "is invalid" in lower
+        or "invalid email" in lower
+    ):
+        return "Địa chỉ email không hợp lệ. Vui lòng dùng địa chỉ email thật (ví dụ: ten@gmail.com)."
     if "rate limit" in lower or resp.status_code == 429:
         return "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút."
     if "signup is disabled" in lower:

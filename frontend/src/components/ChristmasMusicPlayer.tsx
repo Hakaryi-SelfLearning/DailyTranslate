@@ -14,6 +14,7 @@ export function ChristmasMusicPlayer() {
   const reduced = useReducedMotion();
   const [state, setState] = useState<MusicPlayerState>(() => christmasMusic.getState());
   const [expanded, setExpanded] = useState(false);
+  const [minimized, setMinimized] = useState(true);
   const [showPlaylist, setShowPlaylist] = useState(false);
 
   useEffect(() => {
@@ -64,7 +65,46 @@ export function ChristmasMusicPlayer() {
       className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 max-w-[calc(100vw-2rem)]"
     >
       <AnimatePresence mode="wait" initial={false}>
-        {!expanded ? (
+        {minimized ? (
+          <motion.div
+            key="compact-player"
+            initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
+            transition={reduced ? { duration: 0 } : { duration: 0.18 }}
+            className="xmas-glass-panel rounded-full p-1.5 flex items-center gap-1 shadow-lg"
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                spawnNeonRipple(e);
+                christmasMusic.togglePlay();
+              }}
+              aria-label={isPlaying ? "Tạm dừng nhạc Giáng Sinh" : "Phát nhạc Giáng Sinh"}
+              title={isPlaying ? "Tạm dừng" : "Phát nhạc Giáng Sinh"}
+              className="ripple-host w-10 h-10 rounded-full bg-gradient-to-br from-light-primary-container to-light-primary dark:from-dark-primary-container dark:to-dark-primary text-white dark:text-dark-on-primary flex items-center justify-center neon-mint-glow active:scale-95 transition-all duration-200 shrink-0"
+            >
+              <span
+                className="material-symbols-outlined text-xl"
+                style={{ fontVariationSettings: "'FILL' 1" }}
+                aria-hidden="true"
+              >
+                {isPlaying ? "pause" : "music_note"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMinimized(false)}
+              aria-label="Mở thanh phát nhạc"
+              title="Mở thanh phát nhạc"
+              className="w-7 h-7 rounded-full hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors"
+            >
+              <span className="material-symbols-outlined text-base" aria-hidden="true">
+                chevron_left
+              </span>
+            </button>
+          </motion.div>
+        ) : !expanded ? (
           <motion.div
             key="mini-player"
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
@@ -175,6 +215,18 @@ export function ChristmasMusicPlayer() {
               >
                 <span className="material-symbols-outlined text-lg" aria-hidden="true">
                   open_in_full
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMinimized(true)}
+                aria-label="Thu gọn trình phát nhạc"
+                title="Thu gọn"
+                className="w-8 h-8 rounded-full hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors"
+              >
+                <span className="material-symbols-outlined text-lg" aria-hidden="true">
+                  close_fullscreen
                 </span>
               </button>
             </div>

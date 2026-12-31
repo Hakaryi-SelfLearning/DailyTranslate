@@ -16,11 +16,31 @@ const rawApiBase = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+
 const API_BASE = rawApiBase || "/api";
 const AUTH_TOKEN_KEY = "dt_auth_token";
 const AUTH_REFRESH_TOKEN_KEY = "dt_auth_refresh_token";
+const GUEST_ID_KEY = "dt_guest_id";
+
+export function getOrCreateGuestId(): string {
+  try {
+    const existing = (localStorage.getItem(GUEST_ID_KEY) || "").trim();
+    if (/^guest_[a-zA-Z0-9_-]{8,48}$/.test(existing)) {
+      return existing;
+    }
+    const rand =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID().replace(/-/g, "").slice(0, 20)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    const next = `guest_${rand}`;
+    localStorage.setItem(GUEST_ID_KEY, next);
+    return next;
+  } catch {
+    return "guest_fallback01";
+  }
+}
 
 let activeBackupUserId = "guest";
 
 export function setActiveBackupUserId(userId: string | null | undefined): void {
-  activeBackupUserId = (userId || "").trim() || "guest";
+  const clean = (userId || "").trim();
+  activeBackupUserId = clean || getOrCreateGuestId();
 }
 
 function flashcardBackupKey(): string {
@@ -184,6 +204,8 @@ async function request<T>(path: string, options?: RequestInit, _retried = false)
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
+  } else {
+    headers["X-Guest-Id"] = getOrCreateGuestId();
   }
   const resp = await fetch(`${API_BASE}${path}`, {
     ...options,
