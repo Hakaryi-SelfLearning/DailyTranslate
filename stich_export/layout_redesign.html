@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+
+<html class="light" lang="vi"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>DailyTranslate — Luyện dịch mỗi ngày</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary-container": "#006e4c",
+            "outline-variant": "#c7c4d8",
+            "on-tertiary-fixed": "#002114",
+            "surface-tint": "#4d44e3",
+            "surface-container-high": "#e1e8fd",
+            "primary-fixed-dim": "#c3c0ff",
+            "secondary": "#904d00",
+            "on-primary": "#ffffff",
+            "surface-bright": "#f9f9ff",
+            "tertiary-fixed-dim": "#68dba9",
+            "secondary-container": "#fe932c",
+            "primary": "#3525cd",
+            "surface-container-low": "#f1f3ff",
+            "surface-container-lowest": "#ffffff",
+            "on-secondary-fixed-variant": "#6e3900",
+            "primary-fixed": "#e2dfff",
+            "outline": "#777587",
+            "on-secondary-container": "#663500",
+            "surface-variant": "#dce2f7",
+            "on-primary-fixed-variant": "#3323cc",
+            "inverse-surface": "#293040",
+            "secondary-fixed-dim": "#ffb77d",
+            "background": "#f9f9ff",
+            "surface": "#f9f9ff",
+            "on-error-container": "#93000a",
+            "surface-container": "#e9edff",
+            "error": "#ba1a1a",
+            "on-tertiary": "#ffffff",
+            "on-error": "#ffffff",
+            "error-container": "#ffdad6",
+            "on-surface-variant": "#464555",
+            "on-primary-fixed": "#0f0069",
+            "tertiary-fixed": "#85f8c4",
+            "on-primary-container": "#dad7ff",
+            "on-tertiary-fixed-variant": "#005137",
+            "on-background": "#141b2b",
+            "secondary-fixed": "#ffdcc3",
+            "inverse-on-surface": "#edf0ff",
+            "inverse-primary": "#c3c0ff",
+            "primary-container": "#4f46e5",
+            "on-surface": "#141b2b",
+            "surface-container-highest": "#dce2f7",
+            "tertiary": "#005338",
+            "surface-dim": "#d3daef",
+            "on-secondary-fixed": "#2f1500",
+            "on-secondary": "#ffffff",
+            "on-tertiary-container": "#7df1bd"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "gutter": "1.5rem",
+            "margin": "2rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2.5rem",
+            "space-lg": "1.5rem",
+            "space-md": "1rem"
+          },
+          "fontFamily": {
+            "headline-lg-mobile": ["Plus Jakarta Sans"],
+            "body-sm": ["Inter"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "body-md": ["Inter"],
+            "label-mono": ["JetBrains Mono"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "label-md": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "headline-lg-mobile": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "body-sm": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-sm": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-mono": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      vertical-align: middle;
+    }
+    .sidebar-collapsed {
+      width: 5rem;
+    }
+    .sidebar-collapsed .nav-label,
+    .sidebar-collapsed .nav-group-title,
+    .sidebar-collapsed .brand-text,
+    .sidebar-collapsed .user-details,
+    .sidebar-collapsed .nav-badge {
+      display: none;
+    }
+    .sidebar-collapsed .nav-item {
+      justify-content: center;
+      padding-left: 0.75rem;
+      padding-right: 0.75rem;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body-md text-body-md antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<div class="flex min-h-screen w-full">
+<!-- LEFT SIDEBAR (SideNavBar) -->
+<aside class="bg-surface-container-lowest dark:bg-inverse-surface border-r border-outline-variant dark:border-outline flex flex-col justify-between w-64 px-4 py-6 sticky top-0 h-screen shrink-0 transition-all duration-200 z-20" id="sidebar">
+<div class="flex flex-col gap-6 overflow-y-auto pr-1">
+<!-- Brand Header -->
+<div class="flex items-center justify-between px-2">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-primary-container text-on-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined">translate</span>
+</div>
+<div class="brand-text">
+<h1 class="font-headline-sm text-headline-sm text-on-surface dark:text-inverse-on-surface font-bold tracking-tight leading-none">DailyTranslate</h1>
+<p class="font-label-md text-label-md text-on-surface-variant dark:text-surface-variant mt-0.5">Luyện dịch mỗi ngày</p>
+</div>
+</div>
+<button class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant transition-colors duration-150" id="collapse-btn" title="Thu gọn thanh bên">
+<span class="material-symbols-outlined">dock_to_right</span>
+</button>
+</div>
+<!-- Categorized Navigation -->
+<nav aria-label="Điều hướng chính" class="flex flex-col gap-5">
+<!-- Group 1: LUYỆN TẬP -->
+<div>
+<p class="nav-group-title px-3 mb-2 font-label-md text-label-md text-outline tracking-wider">LUYỆN TẬP</p>
+<ul class="flex flex-col gap-1">
+<li>
+<a class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg bg-primary-fixed/60 text-primary dark:text-inverse-primary font-semibold transition-colors duration-150" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">translate</span>
+<span class="nav-label font-label-lg text-label-lg">Luyện Dịch</span>
+</a>
+</li>
+<li>
+<a class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">record_voice_over</span>
+<span class="nav-label font-label-lg text-label-lg">Luyện Nói</span>
+</a>
+</li>
+<li>
+<a class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">hearing</span>
+<span class="nav-label font-label-lg text-label-lg">Nghe Chép</span>
+</a>
+</li>
+<li>
+<a class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">edit_note</span>
+<span class="nav-label font-label-lg text-label-lg">Cloze Sprint</span>
+</a>
+</li>
+<li>
+<a class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">graphic_eq</span>
+<span class="nav-label font-label-lg text-label-lg">Shadowing</span>
+</a>
+</li>
+</ul>
+</div>
+<!-- Group 2: KHO & CÔNG CỤ -->
+<div>
+<p class="nav-group-title px-3 mb-2 font-label-md text-label-md text-outline tracking-wider">KHO &amp; CÔNG CỤ</p>
+<ul class="flex flex-col gap-1">
+<li>
+<a class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">bolt</span>
+<span class="nav-label font-label-lg text-label-lg">Dịch Nhanh</span>
+</a>
+</li>
+<li>
+<a class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">library_books</span>
+<span class="nav-label font-label-lg text-label-lg">Kho Bài Học</span>
+</a>
+</li>
+<li>
+<a class="nav-item flex items-center justify-between px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface transition-colors duration-150" href="#">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined">style</span>
+<span class="nav-label font-label-lg text-label-lg">Ôn Tập &amp; Thẻ Nhớ</span>
+</div>
+<span class="nav-badge px-1.5 py-0.5 rounded bg-surface-container text-primary font-label-mono text-label-mono">FSRS</span>
+</a>
+</li>
+</ul>
+</div>
+<!-- Group 3: TIẾN ĐỘ & HỆ THỐNG -->
+<div>
+<p class="nav-group-title px-3 mb-2 font-label-md text-label-md text-outline tracking-wider">TIẾN ĐỘ &amp; HỆ THỐNG</p>
+<ul class="flex flex-col gap-1">
+<li>
+<a class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">bar_chart</span>
+<span class="nav-label font-label-lg text-label-lg">Thống Kê</span>
+</a>
+</li>
+<li>
+<a class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span class="nav-label font-label-lg text-label-lg">Cài Đặt</span>
+</a>
+</li>
+</ul>
+</div>
+</nav>
+</div>
+<!-- Bottom Account Section -->
+<div class="pt-4 border-t border-outline-variant/60 flex items-center justify-between gap-2 px-1">
+<div class="flex items-center gap-3 min-w-0">
+<img class="w-9 h-9 rounded-full object-cover border border-outline-variant shrink-0" data-alt="A clean, minimalist studio portrait of a young Vietnamese learner named Minh Anh with a calm, focused expression, wearing a soft neutral sweater against a warm alabaster background, soft natural daylight, editorial photography style." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA9X5IJM6otZDsB67jMLde5CRYE2J9EhF1-cn_bqpd8JRz_5mYnGXeWuCdP7lYvxuXl9bkqnr3R1cjJmq-ZKaJ3DkQt75mn8a-0srJrlC73iqKK-UY4SbcnTX4ZASJjA4HoHcd2EdKHud6sUUTpq6_5hqs2orkm4jxJireH3EeOKiY3MdDcJTNQA0j1gPcxZgDLJ5_ZrOiqJcJLtTOwy4QxXJMM5wv8nSukrs-rKYhPiHu4-YEmW7k7Uj7QsZOVzw"/>
+<div class="user-details min-w-0">
+<p class="font-label-lg text-label-lg text-on-surface dark:text-inverse-on-surface font-semibold truncate">Minh Anh</p>
+<p class="font-label-md text-label-md text-on-surface-variant truncate">Học viên Pro</p>
+</div>
+</div>
+<button class="user-details p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150 shrink-0" title="Tài khoản &amp; Đăng xuất">
+<span class="material-symbols-outlined">logout</span>
+</button>
+</div>
+</aside>
+<!-- MAIN CONTENT WRAPPER -->
+<div class="flex-1 flex flex-col min-w-0">
+<!-- TOP GLOBAL UTILITY BAR (TopNavBar) -->
+<header class="bg-surface-container-lowest dark:bg-inverse-surface border-b border-outline-variant dark:border-outline flex justify-between items-center w-full px-6 py-3 sticky top-0 z-10">
+<!-- Left: Quick Search / Jump to Page -->
+<button class="flex items-center justify-between gap-8 px-3.5 py-2 rounded-lg bg-surface-container-low/60 hover:bg-surface-container-low border border-outline-variant/70 text-on-surface-variant transition-colors duration-150 w-80 max-w-full">
+<span class="flex items-center gap-2.5 font-body-sm text-body-sm truncate">
+<span class="material-symbols-outlined text-outline">search</span>
+<span class="truncate">Tìm nhanh trang hoặc bài học...</span>
+</span>
+<kbd class="px-1.5 py-0.5 rounded bg-surface-container-lowest border border-outline-variant font-label-mono text-label-mono text-on-surface-variant shrink-0">⌘K</kbd>
+</button>
+<!-- Right: Utility Cluster -->
+<div class="flex items-center gap-3">
+<!-- Compact Lo-fi Music Toggle Pill -->
+<div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container-low border border-outline-variant/70">
+<span class="material-symbols-outlined text-primary">music_note</span>
+<span class="font-label-md text-label-md text-on-surface">Lo-fi Tập trung</span>
+<button class="ml-1 w-6 h-6 rounded-full bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface hover:text-primary transition-colors" id="music-toggle" title="Phát / Tạm dừng nhạc">
+<span class="material-symbols-outlined" id="music-icon" style="font-size: 16px;">play_arrow</span>
+</button>
+</div>
+<!-- Study Streak Pill -->
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-secondary-fixed text-secondary hover:opacity-90 transition-opacity font-label-lg text-label-lg">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">local_fire_department</span>
+<span>7 ngày</span>
+</button>
+<!-- Anki Connection Status -->
+<div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-tertiary-fixed/50 text-tertiary font-label-md text-label-md">
+<span class="w-2 h-2 rounded-full bg-tertiary-container"></span>
+<span>Anki: Sẵn sàng</span>
+</div>
+<!-- Light / Dark Theme Toggle -->
+<button class="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-150" id="theme-toggle" title="Chuyển giao diện Sáng / Tối">
+<span class="material-symbols-outlined" id="theme-icon">dark_mode</span>
+</button>
+</div>
+</header>
+<!-- MAIN WORKSPACE ("LUYỆN DỊCH" - D2R) -->
+<main class="flex-1 px-8 py-6 max-w-[1280px] w-full mx-auto flex flex-col gap-6">
+<!-- Subtle Delayed Re-translation Review Banner -->
+<div class="flex items-center justify-between gap-4 px-5 py-3 rounded-xl bg-surface-container-low border border-outline-variant/80">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-primary">history</span>
+<p class="font-body-sm text-body-sm text-on-surface">
+<span class="font-semibold">Ôn tập dịch lại:</span> Bạn có 2 đoạn văn từ 3 ngày trước cần dịch lại để củng cố trí nhớ.
+            </p>
+</div>
+<a class="font-label-lg text-label-lg text-primary hover:underline shrink-0 flex items-center gap-1" href="#">
+<span>Bắt đầu ôn</span>
+<span class="material-symbols-outlined" style="font-size: 16px;">arrow_forward</span>
+</a>
+</div>
+<!-- Header Row: Breadcrumb & D2R Step Indicator -->
+<div class="flex flex-wrap items-center justify-between gap-4">
+<div>
+<p class="font-label-md text-label-md text-on-surface-variant mb-1">Luyện Dịch • Chế độ D2R</p>
+<h2 class="font-headline-md text-headline-md text-on-surface">Bài #42: Thói quen đọc sách sâu</h2>
+</div>
+<!-- D2R Stepper Pills -->
+<div class="flex items-center gap-2 bg-surface-container-lowest p-1.5 rounded-xl border border-outline-variant">
+<span class="px-3 py-1 rounded-lg bg-primary-container text-on-primary font-label-md text-label-md font-semibold">1. Draft</span>
+<span class="px-3 py-1 rounded-lg text-on-surface-variant font-label-md text-label-md">2. Diagnose</span>
+<span class="px-3 py-1 rounded-lg text-on-surface-variant font-label-md text-label-md">3. Revise</span>
+<span class="px-3 py-1 rounded-lg text-on-surface-variant font-label-md text-label-md">4. Reflect</span>
+</div>
+</div>
+<!-- Split-Pane Breathable Editorial Layout -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+<!-- LEFT PANE: Source & Scaffolding (5 cols) -->
+<section class="lg:col-span-5 flex flex-col gap-5">
+<!-- Source Passage Card -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-6 flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<h3 class="font-label-lg text-label-lg text-on-surface font-semibold">Đoạn văn nguồn (Tiếng Việt)</h3>
+<span class="px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-mono text-label-mono">B2 • ~150 từ</span>
+</div>
+<div class="font-body-lg text-body-lg text-on-surface leading-relaxed space-y-4">
+<p>
+                  Trong thời đại thông tin bùng nổ, khả năng đọc sâu đang dần trở thành một kỹ năng hiếm hoi. Thay vì dành thời gian nghiền ngẫm từng trang sách, nhiều người có thói quen đọc lướt qua các tiêu đề và tóm tắt ngắn trên mạng xã hội.
+                </p>
+<p>
+                  Tuy nhiên, nhiều nghiên cứu chỉ ra rằng việc đọc sâu không chỉ giúp cải thiện khả năng tập trung mà còn nuôi dưỡng tư duy phản biện. Khi não bộ được rèn luyện để theo dõi những lập luận phức tạp, chúng ta dễ dàng kết nối các ý tưởng mới mẻ và đưa ra những nhận định sắc bén hơn trong công việc lẫn cuộc sống.
+                </p>
+</div>
+</div>
+<!-- Collapsible Scaffolding Accordion -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant overflow-hidden">
+<button class="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-surface-container-low/50 transition-colors" id="scaffolding-toggle">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-primary">lightbulb</span>
+<span class="font-label-lg text-label-lg text-on-surface font-semibold">Gợi ý Từ vựng &amp; Ngữ pháp (Scaffolding)</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant transition-transform duration-200" id="scaffolding-chevron">expand_less</span>
+</button>
+<div class="px-6 pb-5 pt-1 border-t border-outline-variant/50 flex flex-col gap-3" id="scaffolding-content">
+<div class="flex items-start justify-between gap-3 py-1.5 border-b border-outline-variant/40">
+<span class="font-body-sm text-body-sm text-on-surface-variant">đọc sâu</span>
+<span class="font-label-mono text-label-mono text-primary bg-primary-fixed/40 px-2 py-0.5 rounded">deep reading</span>
+</div>
+<div class="flex items-start justify-between gap-3 py-1.5 border-b border-outline-variant/40">
+<span class="font-body-sm text-body-sm text-on-surface-variant">thông tin bùng nổ</span>
+<span class="font-label-mono text-label-mono text-primary bg-primary-fixed/40 px-2 py-0.5 rounded">information overload / proliferation</span>
+</div>
+<div class="flex items-start justify-between gap-3 py-1.5 border-b border-outline-variant/40">
+<span class="font-body-sm text-body-sm text-on-surface-variant">tư duy phản biện</span>
+<span class="font-label-mono text-label-mono text-primary bg-primary-fixed/40 px-2 py-0.5 rounded">critical thinking</span>
+</div>
+<div class="flex items-start justify-between gap-3 py-1.5">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Cấu trúc nhượng bộ</span>
+<span class="font-label-mono text-label-mono text-on-surface bg-surface-container px-2 py-0.5 rounded">Instead of + V-ing / Despite + N</span>
+</div>
+</div>
+</div>
+</section>
+<!-- RIGHT PANE: Editor & Diagnostics (7 cols) -->
+<section class="lg:col-span-7 flex flex-col gap-5">
+<!-- Translation Editor Card -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-6 flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<h3 class="font-label-lg text-label-lg text-on-surface font-semibold">Bản dịch của bạn (Tiếng Anh)</h3>
+<span class="font-label-mono text-label-mono text-on-surface-variant" id="word-count">112 từ</span>
+</div>
+<textarea class="w-full rounded-lg border border-outline-variant bg-surface-container-lowest p-4 font-body-lg text-body-lg text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none resize-y transition-all" id="translation-editor" placeholder="Nhập bản dịch tiếng Anh của bạn tại đây..." rows="8">In an era of heavy information, the ability to engage in deep reading is gradually becoming a rare skill. Instead of spending time contemplating each page of a book, many people have the habit of skimming through headlines and short summaries on social media.
+
+However, numerous studies indicate that deep reading not only helps improve concentration but also nurtures critical thinking. When the brain is trained to follow complex arguments, we can easily connect new ideas and make sharper judgments in both work and life.</textarea>
+<!-- Action Bar -->
+<div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+<div class="flex items-center gap-2 text-on-surface-variant font-label-md text-label-md">
+<span class="material-symbols-outlined" style="font-size: 16px;">keyboard</span>
+<span>Nhấn <kbd class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant font-label-mono text-label-mono">⌘ Enter</kbd> để chẩn đoán</span>
+</div>
+<div class="flex items-center gap-3">
+<button class="px-4 py-2.5 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low font-label-lg text-label-lg transition-colors">
+                    Lưu nháp
+                  </button>
+<button class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary hover:bg-primary font-label-lg text-label-lg flex items-center gap-2 transition-colors">
+<span class="material-symbols-outlined" style="font-size: 18px;">clinical_notes</span>
+<span>Chẩn đoán bản dịch (Diagnose)</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Round Diagnostics / Feedback Area -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-6 flex flex-col gap-4">
+<div class="flex flex-wrap items-center justify-between gap-3">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary">analytics</span>
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Chẩn đoán vòng 1</h3>
+</div>
+<div class="flex items-center gap-2 px-3 py-1 rounded-full bg-tertiary-fixed/60 text-tertiary font-label-md text-label-md font-semibold">
+<span>Độ chính xác: 84%</span>
+<span>•</span>
+<span>Tự nhiên: Khá tốt</span>
+</div>
+</div>
+<!-- Highlighted Diagnostic Cards -->
+<div class="flex flex-col gap-3">
+<!-- Card 1: Collocation -->
+<div class="p-4 rounded-xl bg-surface-container-low/50 border border-outline-variant/80 border-l-4 border-l-error flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="px-2 py-0.5 rounded bg-error-container text-on-error-container font-label-md text-label-md font-semibold">Collocation</span>
+<span class="font-label-mono text-label-mono text-on-surface-variant">Đoạn 1 • Câu 1</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface mt-1">
+                    Cụm <span class="line-through text-error font-medium">heavy information</span> chưa tự nhiên trong ngữ cảnh này. Gợi ý thay bằng <span class="font-semibold text-primary">information overload</span> hoặc <span class="font-semibold text-primary">information proliferation</span>.
+                  </p>
+</div>
+<!-- Card 2: Grammar & Flow -->
+<div class="p-4 rounded-xl bg-surface-container-low/50 border border-outline-variant/80 border-l-4 border-l-tertiary-container flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="px-2 py-0.5 rounded bg-tertiary-fixed text-tertiary font-label-md text-label-md font-semibold">Ngữ pháp &amp; Mạch văn</span>
+<span class="font-label-mono text-label-mono text-on-surface-variant">Đoạn 2 • Câu 2</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface mt-1">
+                    Cấu trúc câu bị động (<span class="italic">When the brain is trained to follow...</span>) dùng rất tự nhiên, giữ được nhịp điệu mạch lạc và học thuật của bản gốc.
+                  </p>
+</div>
+</div>
+</div>
+</section>
+</div>
+</main>
+</div>
+</div>
+<script>
+    // Sidebar Collapse Toggle
+    const sidebar = document.getElementById('sidebar');
+    const collapseBtn = document.getElementById('collapse-btn');
+    collapseBtn.addEventListener('click', () => {
+      sidebar.classList.toggle('sidebar-collapsed');
+    });
+
+    // Scaffolding Accordion Toggle
+    const scaffoldingToggle = document.getElementById('scaffolding-toggle');
+    const scaffoldingContent = document.getElementById('scaffolding-content');
+    const scaffoldingChevron = document.getElementById('scaffolding-chevron');
+    scaffoldingToggle.addEventListener('click', () => {
+      scaffoldingContent.classList.toggle('hidden');
+      scaffoldingChevron.textContent = scaffoldingContent.classList.contains('hidden') ? 'expand_more' : 'expand_less';
+    });
+
+    // Lo-fi Music Toggle
+    const musicToggle = document.getElementById('music-toggle');
+    const musicIcon = document.getElementById('music-icon');
+    let isPlaying = false;
+    musicToggle.addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      musicIcon.textContent = isPlaying ? 'pause' : 'play_arrow';
+    });
+
+    // Theme Toggle
+    const themeToggle = document.getElementById('theme-toggle');
+    const themeIcon = document.getElementById('theme-icon');
+    themeToggle.addEventListener('click', () => {
+      document.documentElement.classList.toggle('dark');
+      const isDark = document.documentElement.classList.contains('dark');
+      themeIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+    });
+
+    // Live Word Counter
+    const editor = document.getElementById('translation-editor');
+    const wordCount = document.getElementById('word-count');
+    editor.addEventListener('input', () => {
+      const words = editor.value.trim().split(/\s+/).filter(Boolean).length;
+      wordCount.textContent = `${words} từ`;
+    });
+  </script>
+</body></html>

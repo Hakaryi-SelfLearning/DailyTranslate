@@ -7,7 +7,8 @@ import {
   setActiveBackupUserId,
 } from "./api/client";
 import { ChristmasMusicPlayer } from "./components/ChristmasMusicPlayer";
-import { Navbar, type NavTab } from "./components/Layout/Navbar";
+import { Navbar, TopUtilityBar, type NavTab } from "./components/Layout/Navbar";
+import { QuickJumpPalette } from "./components/Layout/QuickJumpPalette";
 import { StreakCalendarDialog } from "./components/StreakCalendarDialog";
 import { useTheme } from "./hooks/useTheme";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
@@ -127,12 +128,25 @@ export function App() {
   const [backendError, setBackendError] = useState<string | null>(null);
   const [streak, setStreak] = useState<StreakInfo | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [authChecked, setAuthChecked] = useState(
     () => !getAuthToken() && !getRefreshToken()
   );
   const activeUserId = user?.id ?? null;
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setQuickJumpOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!authChecked || selectedLessonId === null) return;
@@ -246,18 +260,27 @@ export function App() {
         <Navbar
           activeTab={activeTab}
           onSelectTab={setActiveTab}
-          streakDays={streak?.current_streak ?? 0}
-          studiedToday={Boolean(streak?.studied_today)}
-          onOpenCalendar={() => setCalendarOpen(true)}
           ankiConnected={ankiConnected}
-          theme={theme}
-          onToggleTheme={toggleTheme}
           user={user}
           onOpenAuth={() => setShowAuth(true)}
           onLogout={handleLogout}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
         />
 
-        <main className="flex-1 min-w-0 max-w-[1280px] w-full mx-auto px-gutter-md sm:px-page-margin py-gutter-lg pb-28 flex flex-col gap-gutter-lg">
+        <div className="flex-1 flex flex-col min-w-0">
+          <TopUtilityBar
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            onOpenQuickJump={() => setQuickJumpOpen(true)}
+            streakDays={streak?.current_streak ?? 0}
+            studiedToday={Boolean(streak?.studied_today)}
+            onOpenCalendar={() => setCalendarOpen(true)}
+            ankiConnected={ankiConnected}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+          />
+
+          <main className="flex-1 min-w-0 max-w-[1280px] w-full mx-auto px-gutter-md sm:px-page-margin py-gutter-lg pb-28 flex flex-col gap-gutter-lg">
           {backendError && (
             <div
               role="alert"
@@ -330,7 +353,17 @@ export function App() {
               {activeTab === "settings" && <SettingsPage onAnkiStatusChange={setAnkiConnected} />}
             </div>
           )}
-        </main>
+          </main>
+        </div>
+
+        <QuickJumpPalette
+          open={quickJumpOpen}
+          onClose={() => setQuickJumpOpen(false)}
+          lessons={lessons}
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          onSelectLesson={setSelectedLessonId}
+        />
 
         <StreakCalendarDialog
           open={calendarOpen}
