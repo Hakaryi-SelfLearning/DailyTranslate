@@ -242,6 +242,22 @@ def init_db(db_path: str | None = None) -> None:
                 updated_at TEXT NOT NULL,
                 UNIQUE(user_id, lesson_id, source_vi)
             );
+            CREATE TABLE IF NOT EXISTS user_profiles (
+                user_id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL DEFAULT '',
+                bio TEXT NOT NULL DEFAULT '',
+                target_cefr TEXT NOT NULL DEFAULT 'B2',
+                daily_goal_minutes INTEGER NOT NULL DEFAULT 15,
+                avatar_emoji TEXT NOT NULL DEFAULT '🎓',
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS user_achievements (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL DEFAULT '',
+                achievement_id TEXT NOT NULL,
+                unlocked_at TEXT NOT NULL,
+                UNIQUE(user_id, achievement_id)
+            );
             """
         )
         attempt_cols = {

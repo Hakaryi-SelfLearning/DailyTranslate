@@ -17,6 +17,7 @@ import { ClozeSprintPage } from "./pages/ClozeSprintPage";
 import { DictationPage } from "./pages/DictationPage";
 import { FlashcardsPage } from "./pages/FlashcardsPage";
 import { LibraryPage } from "./pages/LibraryPage";
+import { ProfilePage } from "./pages/ProfilePage";
 import { PublicLessonPage } from "./pages/PublicLessonPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ShadowingPage } from "./pages/ShadowingPage";
@@ -349,6 +350,8 @@ export function App() {
               {activeTab === "flashcards" && <FlashcardsPage />}
 
               {activeTab === "analytics" && <AnalyticsPage />}
+
+              {activeTab === "profile" && <ProfilePage />}
 
               {activeTab === "settings" && <SettingsPage onAnkiStatusChange={setAnkiConnected} />}
             </div>

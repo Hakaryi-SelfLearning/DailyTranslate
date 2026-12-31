@@ -15,6 +15,7 @@ export type NavTab =
   | "library"
   | "flashcards"
   | "analytics"
+  | "profile"
   | "settings";
 
 export interface NavItemDef {
@@ -98,6 +99,12 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Thống Kê",
         icon: "bar_chart",
         description: "Tiến độ, bản đồ lỗi & Drill vá lỗ hổng",
+      },
+      {
+        id: "profile",
+        label: "Hồ Sơ & Thành Tựu",
+        icon: "military_tech",
+        description: "Cấp độ, XP và tủ huy hiệu học tập",
       },
       {
         id: "settings",
@@ -308,7 +315,12 @@ export function Navbar({
                 collapsed ? "flex-col gap-2" : "justify-between gap-2"
               } px-1`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => handleSelect("profile")}
+                title="Mở Hồ Sơ & Thành Tựu"
+                className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-85 transition-opacity"
+              >
                 <div className="w-9 h-9 rounded-full bg-light-primary/15 dark:bg-dark-primary/20 border border-light-primary/30 dark:border-dark-primary/40 text-light-primary dark:text-dark-primary font-label text-label-sm font-bold flex items-center justify-center shrink-0">
                   {getInitials(user.full_name, user.email)}
                 </div>
@@ -322,7 +334,7 @@ export function Navbar({
                     </p>
                   </div>
                 )}
-              </div>
+              </button>
               <button
                 type="button"
                 onClick={onLogout}

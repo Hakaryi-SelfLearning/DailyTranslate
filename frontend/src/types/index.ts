@@ -380,3 +380,64 @@ export interface SpeakingTurnResponse {
   ai_message: SpeakingMessage;
   evaluation: SpeakingEvaluation | null;
 }
+
+export interface UserProfile {
+  display_name: string;
+  email: string;
+  bio: string;
+  target_cefr: "A2" | "B1" | "B2" | "C1" | "C2" | string;
+  daily_goal_minutes: number;
+  avatar_emoji: string;
+  updated_at: string;
+}
+
+export interface LevelInfo {
+  level: number;
+  title: string;
+  total_xp: number;
+  current_level_xp: number;
+  next_level_xp: number;
+  progress_pct: number;
+}
+
+export interface ProfileStats {
+  completed_lessons: number;
+  total_lessons: number;
+  current_streak: number;
+  longest_streak: number;
+  total_days: number;
+  best_accuracy: number;
+  avg_accuracy: number;
+  best_independence: number;
+  avg_independence: number;
+  flashcards_count: number;
+  reflections_count: number;
+  known_vocab_count: number;
+  retranslation_passed: number;
+  speaking_turns: number;
+}
+
+export interface AchievementItem {
+  id: string;
+  title: string;
+  description: string;
+  category: "habit" | "translation" | "reflect" | "skills" | string;
+  rarity: "common" | "rare" | "epic" | "legendary" | string;
+  icon: string;
+  xp: number;
+  unlocked: boolean;
+  unlocked_at: string | null;
+  progress_current: number;
+  progress_target: number;
+}
+
+export interface ProfileResponse {
+  profile: UserProfile;
+  level_info: LevelInfo;
+  stats: ProfileStats;
+  achievements: AchievementItem[];
+  unlocked_count: number;
+  total_achievements: number;
+  newly_unlocked: string[];
+  coach_message_vi: string;
+}

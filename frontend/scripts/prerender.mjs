@@ -81,6 +81,14 @@ const ROUTES = [
     heading: "Thống Kê Tiến Độ Học Dịch",
     body: "Xem lịch chuỗi ngày học, xu hướng điểm Accuracy/Fluency và các lỗi cần ưu tiên cải thiện.",
   },
+  {
+    route: "/ho-so",
+    title: "Hồ Sơ & Thành Tựu Học Tập | DailyTranslate",
+    description:
+      "Xem cấp độ, điểm XP, mục tiêu học tập và tủ huy hiệu thành tựu bạn đạt được trên DailyTranslate.",
+    heading: "Hồ Sơ & Thành Tựu Học Tập",
+    body: "Theo dõi cấp độ, điểm XP, mục tiêu CEFR và bộ sưu tập huy hiệu thành tựu khi hoàn thành các mốc luyện dịch.",
+  },
 ];
 
 function escapeAttr(value) {

@@ -62,6 +62,12 @@ export const TAB_SEO_MAP: Record<NavTab, RouteSeoMeta> = {
     description:
       "Theo dõi chuỗi ngày học (streak), điểm số luyện dịch và nhóm lỗi ngữ pháp/từ vựng thường gặp.",
   },
+  profile: {
+    path: "/ho-so",
+    title: "Hồ Sơ & Thành Tựu Học Tập | DailyTranslate",
+    description:
+      "Xem cấp độ, điểm XP, mục tiêu học tập và tủ huy hiệu thành tựu bạn đạt được trên DailyTranslate.",
+  },
   settings: {
     path: "/cai-dat",
     title: "Cài Đặt | DailyTranslate",
@@ -88,6 +94,7 @@ const PATH_TO_TAB: Record<string, NavTab> = {
   "/kho-bai-hoc": "library",
   "/the-nho": "flashcards",
   "/thong-ke": "analytics",
+  "/ho-so": "profile",
   "/cai-dat": "settings",
 };
 

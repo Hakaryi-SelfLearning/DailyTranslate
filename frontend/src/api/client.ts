@@ -553,4 +553,18 @@ export const api = {
         body: JSON.stringify({ user_translation }),
       }
     ),
+
+  // User Profile & Achievements
+  getProfile: () => request<import("../types").ProfileResponse>("/profile"),
+  updateProfile: (payload: {
+    display_name: string;
+    bio: string;
+    target_cefr: string;
+    daily_goal_minutes: number;
+    avatar_emoji: string;
+  }) =>
+    request<import("../types").ProfileResponse>("/profile", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 };

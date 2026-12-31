@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from database import get_connection, init_db, seed_admin_from_file, seed_sample_data
+from services.achievements_service import evaluate_profile_and_achievements
 from services.anki_service import check_anki_connection, sync_cards_to_anki
 from services.auth_service import (
     AuthApiError,
@@ -658,6 +659,14 @@ class RetranslationSubmitRequest(BaseModel):
     user_translation: str
 
 
+class ProfileUpdateRequest(BaseModel):
+    display_name: str = ""
+    bio: str = ""
+    target_cefr: str = "B2"
+    daily_goal_minutes: int = 15
+    avatar_emoji: str = "🎓"
+
+
 class AnkiSyncRequest(BaseModel):
     card_ids: list[int] | None = None
     lesson_id: int | None = None
@@ -802,6 +811,64 @@ async def auth_me(user: dict[str, str] | None = Depends(get_current_user)) -> di
         finally:
             conn.close()
     return {"user": user}
+
+
+_VALID_CEFR_TARGETS = {"A2", "B1", "B2", "C1", "C2"}
+
+
+@app.get("/api/profile")
+async def get_user_profile(
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
+    conn = get_connection()
+    try:
+        _ensure_user_seeded(conn, uid)
+        if not _is_ephemeral_guest(uid):
+            await _hydrate_attempts_from_supabase(conn, uid)
+            await _hydrate_flashcards_from_supabase(conn, uid)
+            await _hydrate_speaking_sessions_from_supabase(conn, uid)
+        return evaluate_profile_and_achievements(conn, uid, user)
+    finally:
+        conn.close()
+
+
+@app.put("/api/profile")
+async def update_user_profile(
+    payload: ProfileUpdateRequest,
+    user: dict[str, str] | None = Depends(get_current_user),
+) -> dict[str, Any]:
+    uid = _user_id(user)
+    scope_id = uid or "guest"
+    display_name = payload.display_name.strip()[:60]
+    bio = payload.bio.strip()[:240]
+    target_cefr = payload.target_cefr.strip().upper()
+    if target_cefr not in _VALID_CEFR_TARGETS:
+        raise HTTPException(status_code=400, detail="Mục tiêu CEFR không hợp lệ (chọn A2–C2).")
+    daily_goal = max(5, min(180, int(payload.daily_goal_minutes or 15)))
+    avatar_emoji = (payload.avatar_emoji.strip() or "🎓")[:8]
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    conn = get_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO user_profiles (user_id, display_name, bio, target_cefr, daily_goal_minutes, avatar_emoji, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                display_name = excluded.display_name,
+                bio = excluded.bio,
+                target_cefr = excluded.target_cefr,
+                daily_goal_minutes = excluded.daily_goal_minutes,
+                avatar_emoji = excluded.avatar_emoji,
+                updated_at = excluded.updated_at
+            """,
+            (scope_id, display_name, bio, target_cefr, daily_goal, avatar_emoji, now_iso),
+        )
+        conn.commit()
+        return evaluate_profile_and_achievements(conn, uid, user)
+    finally:
+        conn.close()
 
 
 def _slugify(text: str) -> str:

@@ -1066,6 +1066,68 @@ def test_invalid_email_error_localized_vietnamese():
     assert "không hợp lệ" in mapped.lower()
 
 
+def test_profile_and_achievements_unlock(tmp_path, monkeypatch):
+    import main as main_mod
+    from database import init_db, seed_sample_data
+
+    db_file = str(tmp_path / "profile_ach.db")
+    init_db(db_file)
+    seed_sample_data(db_file)
+    monkeypatch.setattr("database.DB_PATH", db_file)
+
+    client = TestClient(main_mod.app)
+    initial = client.get("/api/profile")
+    assert initial.status_code == 200
+    data = initial.json()
+    assert data["total_achievements"] == 14
+    assert data["unlocked_count"] == 0
+    assert data["level_info"]["level"] == 1
+
+    # Update custom profile fields
+    upd = client.put(
+        "/api/profile",
+        json={
+            "display_name": "Khang Learner",
+            "bio": "Luyện dịch 15 phút mỗi sáng",
+            "target_cefr": "C1",
+            "daily_goal_minutes": 25,
+            "avatar_emoji": "🚀",
+        },
+    )
+    assert upd.status_code == 200
+    assert upd.json()["profile"]["display_name"] == "Khang Learner"
+    assert upd.json()["profile"]["target_cefr"] == "C1"
+    assert upd.json()["profile"]["daily_goal_minutes"] == 25
+    assert upd.json()["profile"]["avatar_emoji"] == "🚀"
+
+    # Complete 1 lesson & add 1 reflection -> unlock first_step + first_reflection
+    lessons = client.get("/api/lessons").json()
+    lid = lessons[0]["id"]
+    r2 = client.post(
+        f"/api/lessons/{lid}/revise",
+        json={
+            "user_translation": "This morning I walked quietly through the side alley to clear my mind.",
+            "revealed_hints_count": 0,
+            "total_hints_count": 3,
+            "scaffolding_level": "full",
+        },
+    )
+    assert r2.status_code == 200
+    client.post(
+        f"/api/lessons/{lid}/reflections",
+        json={"selected_errors": ["Chọn từ tự nhiên hơn"], "note": "Cần giữ thì quá khứ nhất quán."},
+    )
+
+    after = client.get("/api/profile").json()
+    unlocked_ids = {a["id"] for a in after["achievements"] if a["unlocked"]}
+    assert "first_step" in unlocked_ids
+    assert "first_reflection" in unlocked_ids
+    assert "independent_mind" in unlocked_ids
+    assert after["level_info"]["total_xp"] > 0
+    assert len(after["newly_unlocked"]) >= 2
+
+
+
 
 
 
