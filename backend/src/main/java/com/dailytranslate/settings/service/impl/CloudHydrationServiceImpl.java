@@ -106,7 +106,7 @@ public class CloudHydrationServiceImpl implements CloudHydrationService {
                 int lessonId = info[0];
                 int round = toInt(row.get("round"), 1);
                 String targetSent = str(row.get("target_sentence")).trim();
-                String createdAt = str(row.get("created_at")).trim();
+                String createdAt = normalizeIsoTimestamp(str(row.get("created_at")).trim());
                 if (createdAt.isEmpty()) continue;
 
                 Integer exists = jdbc.queryForObject(
@@ -288,6 +288,15 @@ public class CloudHydrationServiceImpl implements CloudHydrationService {
 
     private String nonBlank(String s, String fallback) {
         return (s == null || s.isBlank()) ? fallback : s;
+    }
+
+    private String normalizeIsoTimestamp(String ts) {
+        if (ts == null || ts.isBlank()) return "";
+        String norm = ts.replace(" ", "T");
+        if (norm.endsWith("+00")) {
+            norm = norm + ":00";
+        }
+        return norm;
     }
 
     private int toInt(Object o, int fallback) {

@@ -334,7 +334,7 @@
       "topic_register": "reflective",
       "vocab_hints_json": "[{\"vi_phrase\": \"nhịp sống hằng ngày\", \"en_suggestion\": \"daily rhythm / everyday routine\", \"pos\": \"noun phrase\", \"cefr_sense\": \"B2\", \"collocation_note\": \"Dùng 'daily rhythm' khi nói về cảm nhận nhịp độ cuộc sống.\", \"example_en\": \"Stepping away from our daily rhythm helps clear the mind.\"}, {\"vi_phrase\": \"nhận ra điều quan trọng\", \"en_suggestion\": \"come to realize what truly matters\", \"pos\": \"verb phrase\", \"cefr_sense\": \"B2\", \"collocation_note\": \"'come to realize' diễn tả quá trình ngộ ra tự nhiên hơn 'realize' đơn thuần.\", \"example_en\": \"I came to realize what truly matters in life.\"}, {\"vi_phrase\": \"dành thời gian cho\", \"en_suggestion\": \"set aside time for / carve out time for\", \"pos\": \"verb phrase\", \"cefr_sense\": \"B2\", \"collocation_note\": \"'carve out time' mang sắc thái chủ động sắp xếp giữa lịch trình bận rộn.\", \"example_en\": \"Try to carve out time for quiet reflection.\"}]",
       "grammar_hints_json": "[{\"vi_trigger_sentence\": \"Nỗi băn khoăn ấy không ngừng gặm nhấm sự tự tin của cậu khiến cậu chỉ muốn đứng yên không dám bước tiếp, không thể đưa ra quyết định dứt khoát.\", \"structure_frame\": \"When [subject + verb], [main subject] began to [infinitive]...\", \"grammar_point\": \"Mệnh đề thời gian mở đầu câu\", \"usage_tip\": \"Hãy giữ thì quá khứ hoặc hiện tại nhất quán xuyên suốt đoạn văn.\"}, {\"vi_trigger_sentence\": \"Vậy vì sao chúng mình cứ mãi lạc lối luẩn quẩn lối mòn cũ như vậy?\", \"structure_frame\": \"Rather than [V-ing], it is worth [V-ing]...\", \"grammar_point\": \"Cấu trúc đối chiếu 'Rather than'\", \"usage_tip\": \"Dùng V-ing sau 'Rather than' khi so sánh hai hành động.\"}]",
-      "status": "new",
+      "status": "completed",
       "created_at": "2026-11-28T04:06:49.935489+00:00"
     },
     {
@@ -344,7 +344,7 @@
       "topic_register": "reflective",
       "vocab_hints_json": "[{\"vi_phrase\": \"nhịp sống hằng ngày\", \"en_suggestion\": \"daily rhythm / everyday routine\", \"pos\": \"noun phrase\", \"cefr_sense\": \"B2\", \"collocation_note\": \"Dùng 'daily rhythm' khi nói về cảm nhận nhịp độ cuộc sống.\", \"example_en\": \"Stepping away from our daily rhythm helps clear the mind.\"}, {\"vi_phrase\": \"nhận ra điều quan trọng\", \"en_suggestion\": \"come to realize what truly matters\", \"pos\": \"verb phrase\", \"cefr_sense\": \"B2\", \"collocation_note\": \"'come to realize' diễn tả quá trình ngộ ra tự nhiên hơn 'realize' đơn thuần.\", \"example_en\": \"I came to realize what truly matters in life.\"}, {\"vi_phrase\": \"dành thời gian cho\", \"en_suggestion\": \"set aside time for / carve out time for\", \"pos\": \"verb phrase\", \"cefr_sense\": \"B2\", \"collocation_note\": \"'carve out time' mang sắc thái chủ động sắp xếp giữa lịch trình bận rộn.\", \"example_en\": \"Try to carve out time for quiet reflection.\"}]",
       "grammar_hints_json": "[{\"vi_trigger_sentence\": \"Dẫu biết rằng cuộc sống không ngừng vận động với chuỗi những thử thách mà thay đổi, nhưng đôi khi chúng mình vẫn không khỏi lạc lối và mắc kẹt trong lối mòn đã cũ.\", \"structure_frame\": \"When [subject + verb], [main subject] began to [infinitive]...\", \"grammar_point\": \"Mệnh đề thời gian mở đầu câu\", \"usage_tip\": \"Hãy giữ thì quá khứ hoặc hiện tại nhất quán xuyên suốt đoạn văn.\"}, {\"vi_trigger_sentence\": \"Ấy nhưng không hề tồn tại cái gọi là ổn định bền vững.\", \"structure_frame\": \"Rather than [V-ing], it is worth [V-ing]...\", \"grammar_point\": \"Cấu trúc đối chiếu 'Rather than'\", \"usage_tip\": \"Dùng V-ing sau 'Rather than' khi so sánh hai hành động.\"}]",
-      "status": "new",
+      "status": "completed",
       "created_at": "2026-11-28T04:06:49.935489+00:00"
     },
     {
@@ -354,7 +354,7 @@
       "topic_register": "reflective",
       "vocab_hints_json": "[{\"vi_phrase\": \"nhịp sống hằng ngày\", \"en_suggestion\": \"daily rhythm / everyday routine\", \"pos\": \"noun phrase\", \"cefr_sense\": \"B2\", \"collocation_note\": \"Dùng 'daily rhythm' khi nói về cảm nhận nhịp độ cuộc sống.\", \"example_en\": \"Stepping away from our daily rhythm helps clear the mind.\"}, {\"vi_phrase\": \"nhận ra điều quan trọng\", \"en_suggestion\": \"come to realize what truly matters\", \"pos\": \"verb phrase\", \"cefr_sense\": \"B2\", \"collocation_note\": \"'come to realize' diễn tả quá trình ngộ ra tự nhiên hơn 'realize' đơn thuần.\", \"example_en\": \"I came to realize what truly matters in life.\"}, {\"vi_phrase\": \"dành thời gian cho\", \"en_suggestion\": \"set aside time for / carve out time for\", \"pos\": \"verb phrase\", \"cefr_sense\": \"B2\", \"collocation_note\": \"'carve out time' mang sắc thái chủ động sắp xếp giữa lịch trình bận rộn.\", \"example_en\": \"Try to carve out time for quiet reflection.\"}]",
       "grammar_hints_json": "[{\"vi_trigger_sentence\": \"Chẳng hạn như ngành công nghệ thông tin từng là lựa chọn hàng đầu của nhiều bạn học sinh.\", \"structure_frame\": \"When [subject + verb], [main subject] began to [infinitive]...\", \"grammar_point\": \"Mệnh đề thời gian mở đầu câu\", \"usage_tip\": \"Hãy giữ thì quá khứ hoặc hiện tại nhất quán xuyên suốt đoạn văn.\"}, {\"vi_trigger_sentence\": \"Để rồi khi bất ổn ập đến, ta lại lúng túng, hoang mang và sợ hãi.\", \"structure_frame\": \"Rather than [V-ing], it is worth [V-ing]...\", \"grammar_point\": \"Cấu trúc đối chiếu 'Rather than'\", \"usage_tip\": \"Dùng V-ing sau 'Rather than' khi so sánh hai hành động.\"}]",
-      "status": "new",
+      "status": "completed",
       "created_at": "2026-11-28T04:06:49.935489+00:00"
     },
     {
@@ -1072,6 +1072,222 @@
       "reference_translation": "Do you often lie awake at night worrying about the upcoming choices?",
       "target_sentence": "Hay vắt tay lên trán trăn trở lo lắng về những lựa chọn sắp tới hay không?",
       "created_at": "2026-12-18T07:28:16.086313+00:00"
+    },
+    {
+      "id": 48,
+      "lesson_id": 7,
+      "round": 2,
+      "user_translation": "That lingering doubt kept gnawing at his confidence, making him want to stand still, afraid to move forward or make a decisive choice.",
+      "mqm_errors_json": "[]",
+      "score_summary_json": "{\"accuracy_score\": 100, \"fluency_score\": 100, \"major_count\": 0, \"minor_count\": 0, \"summary\": \"Bản dịch đã rất tự nhiên, truyền tải chính xác sắc thái tâm lý của câu gốc. Không còn lỗi diễn đạt.\"}",
+      "native_polish": "That lingering doubt kept gnawing at his confidence, making him want to stand still, afraid to move forward or make a decisive decision.",
+      "reference_translation": "That lingering doubt kept gnawing at his confidence, leaving him wanting to stand still, afraid to move forward or make a definitive decision.",
+      "target_sentence": "Nỗi băn khoăn ấy không ngừng gặm nhấm sự tự tin của cậu khiến cậu chỉ muốn đứng yên không dám bước tiếp, không thể đưa ra quyết định dứt khoát.",
+      "created_at": "2026-12-23T09:44:08.912475+00:00"
+    },
+    {
+      "id": 49,
+      "lesson_id": 7,
+      "round": 2,
+      "user_translation": "You do not dare to think futher about tomorrow because you afraid that you won't archive the aim or afraid that the path ahead too vague and no answer",
+      "mqm_errors_json": "[{\"span_error\": \"futher\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Sửa lỗi chính tả thành 'further'.\"}, {\"span_error\": \"you afraid\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Thiếu động từ 'are' (you are afraid).\"}, {\"span_error\": \"archive the aim\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Dùng sai từ; 'archive' là lưu trữ, nên dùng 'achieve' (đạt được) và 'goal' thay vì 'aim'.\"}, {\"span_error\": \"the path ahead too vague\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Thiếu động từ 'is' (the path is too vague).\"}, {\"span_error\": \"no answer\", \"category\": \"Accuracy\", \"severity\": \"Minor\", \"hint_to_fix\": \"Cụm 'no answer' chưa sát nghĩa với 'không có kết quả' (no results/fruitless).\"}]",
+      "score_summary_json": "{\"accuracy_score\": 50, \"fluency_score\": 55, \"major_count\": 3, \"minor_count\": 2, \"summary\": \"Bạn đã có tiến bộ trong việc diễn đạt, tuy nhiên vẫn còn nhiều lỗi ngữ pháp cơ bản (thiếu động từ to-be) và nhầm lẫn từ vựng (archive vs achieve).\"}",
+      "native_polish": "You don't dare to think further about tomorrow because you are afraid that you won't achieve your goal, or that the path ahead is too vague and will lead to nothing.",
+      "reference_translation": "He didn't dare to think beyond tomorrow for fear that he wouldn't reach his goal, or that the path ahead was too obscure and would yield no results.",
+      "target_sentence": "Cậu không dám nghĩ xa hơn về ngày mai vì cậu sợ rằng mình sẽ không đạt được mục tiêu hoặc sợ rằng con đường phía trước quá mịt mù và không có kết quả.",
+      "created_at": "2026-12-23T09:44:35.993359+00:00"
+    },
+    {
+      "id": 50,
+      "lesson_id": 7,
+      "round": 2,
+      "user_translation": "So why we always get lost in in rut like that?",
+      "mqm_errors_json": "[{\"span_error\": \"why we always get lost\", \"category\": \"Fluency/Style\", \"severity\": \"Major\", \"hint_to_fix\": \"Cấu trúc câu hỏi trong tiếng Anh cần đảo trợ động từ lên trước chủ ngữ: 'why do we...'\"}, {\"span_error\": \"in in\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Lỗi lặp từ, chỉ cần một giới từ 'in'.\"}, {\"span_error\": \"rut\", \"category\": \"Accuracy\", \"severity\": \"Minor\", \"hint_to_fix\": \"Cần dùng mạo từ 'a' trước danh từ đếm được số ít: 'in a rut'.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 75, \"fluency_score\": 60, \"major_count\": 1, \"minor_count\": 2, \"summary\": \"Người học đã hiểu nghĩa của cụm 'lối mòn' (rut), tuy nhiên vẫn còn lỗi ngữ pháp cơ bản về cấu trúc câu hỏi và mạo từ.\"}",
+      "native_polish": "So why do we always get lost in a rut like that?",
+      "reference_translation": "So why do we keep getting lost, stuck in the same old rut?",
+      "target_sentence": "Vậy vì sao chúng mình cứ mãi lạc lối luẩn quẩn lối mòn cũ như vậy?",
+      "created_at": "2026-12-23T09:47:10.066859+00:00"
+    },
+    {
+      "id": 51,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "Despite knowing that life is not stopping action with challange chains to change, but sometime we still can't dodge getting lost and stuck in the old rut.",
+      "mqm_errors_json": "[{\"span_error\": \"is not stopping action\", \"category\": \"Fluency/Style\", \"severity\": \"Major\", \"hint_to_fix\": \"Cụm từ này không tự nhiên. Hãy dùng 'is constantly in motion' hoặc 'is always changing'.\"}, {\"span_error\": \"challange chains to change\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Sai nghĩa và ngữ pháp. Nên dùng 'a series of challenges and changes'.\"}, {\"span_error\": \"but sometime\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Cần thêm 's' vào 'sometimes' vì đây là trạng từ chỉ tần suất.\"}, {\"span_error\": \"dodge getting lost\", \"category\": \"Accuracy\", \"severity\": \"Minor\", \"hint_to_fix\": \"'Dodge' (né tránh) không phù hợp ngữ cảnh này. Hãy dùng 'avoid' hoặc 'help but feel'.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 60, \"fluency_score\": 55, \"major_count\": 2, \"minor_count\": 2, \"summary\": \"Bản dịch đã cải thiện về cấu trúc câu nhưng vẫn còn lỗi diễn đạt nghiêm trọng (word choice) khiến câu văn thiếu tự nhiên và khó hiểu.\"}",
+      "native_polish": "Although we know that life is constantly in motion with a series of challenges and changes, sometimes we still cannot help but feel lost and stuck in an old rut.",
+      "reference_translation": "While we know that life is in constant motion, filled with a series of challenges and changes, we still occasionally find ourselves feeling lost and stuck in the same old rut.",
+      "target_sentence": "Dẫu biết rằng cuộc sống không ngừng vận động với chuỗi những thử thách mà thay đổi, nhưng đôi khi chúng mình vẫn không khỏi lạc lối và mắc kẹt trong lối mòn đã cũ.",
+      "created_at": "2026-12-24T09:32:47.053458+00:00"
+    },
+    {
+      "id": 52,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "That confusion and suffocated not only come from lack of promotion but also from result of invisible mind limit that we usually don't  relize.",
+      "mqm_errors_json": "[{\"span_error\": \"confusion and suffocated\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Cần dùng danh từ cho cả hai vế: 'confusion and impasse/stagnation'.\"}, {\"span_error\": \"lack of promotion\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"'Quyết tâm' là 'determination', không phải 'promotion' (sự thăng tiến).\"}, {\"span_error\": \"invisible mind limit\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Dùng cụm từ tự nhiên hơn như 'invisible psychological barriers'.\"}, {\"span_error\": \"relize\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Sửa lỗi chính tả: 'realize'.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 40, \"fluency_score\": 45, \"major_count\": 2, \"minor_count\": 2, \"summary\": \"Bản dịch đã có cải thiện về cấu trúc câu, nhưng vẫn mắc lỗi nghiêm trọng về từ vựng (dịch sai nghĩa từ 'quyết tâm') và lỗi ngữ pháp cơ bản.\"}",
+      "native_polish": "That sense of confusion and impasse stems not only from a lack of determination but also from the invisible psychological barriers that we often fail to recognize.",
+      "reference_translation": "This sense of confusion and stagnation arises not only from a lack of determination but is also the result of invisible psychological barriers that we often fail to recognize.",
+      "target_sentence": "Sự hoang mang bế tắc đó không chỉ đến từ việc thiếu quyết tâm mà còn là kết quả của những rào cản tâm lý vô hình mà chúng ta thường không nhận ra.",
+      "created_at": "2026-12-24T09:40:26.336559+00:00"
+    },
+    {
+      "id": 53,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "Many people say that they feel too vague, unsure what they want, what they like.",
+      "mqm_errors_json": "[{\"span_error\": \"feel too vague\", \"category\": \"Accuracy\", \"severity\": \"Minor\", \"hint_to_fix\": \"Từ 'vague' thường dùng cho ý tưởng hoặc khái niệm, không dùng để mô tả trạng thái tâm lý của con người. Nên dùng 'lost' hoặc 'aimless'.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 85, \"fluency_score\": 80, \"major_count\": 0, \"minor_count\": 1, \"summary\": \"Bản dịch đã cải thiện đáng kể và truyền tải đúng ý nghĩa gốc. Chỉ cần điều chỉnh cách dùng từ 'vague' để nghe tự nhiên hơn trong tiếng Anh.\"}",
+      "native_polish": "Many people often say they feel lost, unsure of what they want or what they like.",
+      "reference_translation": "Many people often tell me they feel aimless, not knowing what they want or what they like.",
+      "target_sentence": "Nhiều người hay nói tôi thấy mình mơ hồ quá, không biết bản thân muốn gì, thích gì.",
+      "created_at": "2026-12-24T09:47:17.624662+00:00"
+    },
+    {
+      "id": 54,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "Listen like they are facing with terrible problem.",
+      "mqm_errors_json": "[{\"span_error\": \"Listen\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Cần thêm chủ ngữ giả 'It' hoặc dùng cấu trúc 'It sounds like' để diễn đạt ý 'Nghe có vẻ'.\"}, {\"span_error\": \"facing with\", \"category\": \"Accuracy\", \"severity\": \"Minor\", \"hint_to_fix\": \"Động từ 'face' không đi kèm với giới từ 'with' khi mang nghĩa đối mặt.\"}, {\"span_error\": \"terrible problem\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Cần mạo từ 'a' trước danh từ đếm được số ít.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 75, \"fluency_score\": 65, \"major_count\": 0, \"minor_count\": 3, \"summary\": \"Người học đã cải thiện ý nghĩa cơ bản, nhưng vẫn còn lỗi ngữ pháp về cấu trúc câu và cách dùng từ (collocation).\"}",
+      "native_polish": "It sounds like they are facing a terrible problem.",
+      "reference_translation": "It sounds like they are in big trouble.",
+      "target_sentence": "Nghe qua thì giống như họ đang gặp rắc rối rất lớn.",
+      "created_at": "2026-12-24T09:50:52.61988+00:00"
+    },
+    {
+      "id": 55,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "But in reality that feeling is not a failure.",
+      "mqm_errors_json": "[{\"span_error\": \"is not a failure\", \"category\": \"Accuracy\", \"severity\": \"Minor\", \"hint_to_fix\": \"Từ 'lỗi' trong ngữ cảnh này thường mang nghĩa là 'sai lầm' (mistake) hoặc 'lỗi sai' (fault) hơn là 'sự thất bại' (failure).\"}]",
+      "score_summary_json": "{\"accuracy_score\": 90, \"fluency_score\": 95, \"major_count\": 0, \"minor_count\": 1, \"summary\": \"Bản dịch đã cải thiện đáng kể về độ tự nhiên. Tuy nhiên, việc chọn từ 'failure' có thể hơi quá mạnh so với từ 'lỗi' trong tiếng Việt.\"}",
+      "native_polish": "But in reality, that feeling is not a mistake.",
+      "reference_translation": "But in reality, that feeling is not a mistake.",
+      "target_sentence": "Nhưng thật ra thì cảm giác đó không phải là lỗi.",
+      "created_at": "2026-12-24T09:53:43.477947+00:00"
+    },
+    {
+      "id": 56,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "That's a normal sign when we are living in a world having too many choices and sounds.",
+      "mqm_errors_json": "[{\"span_error\": \"having too many choices and sounds\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Cụm 'having' không tự nhiên bằng 'with' hoặc mệnh đề quan hệ 'that has'. 'Sounds' ở đây nên dùng 'voices' để sát nghĩa 'tiếng nói' (ý kiến/quan điểm).\"}]",
+      "score_summary_json": "{\"accuracy_score\": 90, \"fluency_score\": 85, \"major_count\": 0, \"minor_count\": 1, \"summary\": \"Bản dịch đã cải thiện đáng kể và truyền tải đúng thông điệp. Cần điều chỉnh cách dùng từ để nghe tự nhiên hơn.\"}",
+      "native_polish": "That is a normal sign when we are living in a world with too many choices and too many voices.",
+      "reference_translation": "It is a normal sign, given that we live in a world with an overwhelming number of choices and voices.",
+      "target_sentence": "Đó là dấu hiệu bình thường khi chúng ta đang sống trong một thế giới có quá nhiều lựa chọn và quá nhiều tiếng nói.",
+      "created_at": "2026-12-25T09:32:01.709279+00:00"
+    },
+    {
+      "id": 57,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "And that's the reason why one of the largest barrier make us get lost is our hallucination about stable",
+      "mqm_errors_json": "[{\"span_error\": \"largest barrier make us\", \"category\": \"Fluency/Style\", \"severity\": \"Major\", \"hint_to_fix\": \"Cần dùng số nhiều 'barriers' và chia động từ 'makes' cho chủ ngữ số ít.\"}, {\"span_error\": \"hallucination about stable\", \"category\": \"Accuracy\", \"severity\": \"Minor\", \"hint_to_fix\": \"'Stable' là tính từ, cần dùng danh từ 'stability' sau giới từ.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 75, \"fluency_score\": 60, \"major_count\": 1, \"minor_count\": 1, \"summary\": \"Bản dịch đã cải thiện về cấu trúc nhưng vẫn còn lỗi ngữ pháp cơ bản về chia động từ và từ loại.\"}",
+      "native_polish": "And that is the reason why one of the biggest barriers that makes us lose our way is our illusion of stability.",
+      "reference_translation": "And that is why one of the greatest obstacles that leads us astray is our illusion of stability.",
+      "target_sentence": "Và đó là lý do vì sao một trong những giào cản lớn nhất làm ta lạc lối chính là sự ảo tưởng của ta về sự ổn định.",
+      "created_at": "2026-12-25T09:35:50.165503+00:00"
+    },
+    {
+      "id": 58,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "Human usually keep hand on a vague stability concept.",
+      "mqm_errors_json": "[{\"span_error\": \"Human\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Trong tiếng Anh, khi nói về con người nói chung, nên dùng số nhiều 'Humans' hoặc 'People'.\"}, {\"span_error\": \"keep hand on\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"'Bám víu' mang nghĩa ẩn dụ về tâm lý, nên dùng 'cling to' thay vì dịch sát nghĩa đen là 'keep hand on'.\"}, {\"span_error\": \"vague stability concept\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Nên dùng 'a vague concept of stability' để diễn đạt tự nhiên hơn.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 60, \"fluency_score\": 50, \"major_count\": 1, \"minor_count\": 2, \"summary\": \"Người học đã có nỗ lực diễn đạt ý tưởng, nhưng việc dịch sát nghĩa đen (word-for-word) khiến câu văn mất đi tính tự nhiên và ý nghĩa ẩn dụ của từ 'bám víu'.\"}",
+      "native_polish": "People usually cling to a vague concept of stability.",
+      "reference_translation": "People often cling to a vague notion of stability.",
+      "target_sentence": "Con người ta thường bám víu vào một cái khái niệm ổn định mơ hồ.",
+      "created_at": "2026-12-25T09:37:48.392708+00:00"
+    },
+    {
+      "id": 59,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "Study this major will be stable, do this job will be stable, get marrage with this person will be stable",
+      "mqm_errors_json": "[{\"span_error\": \"Study this major will be stable\", \"category\": \"Fluency/Style\", \"severity\": \"Major\", \"hint_to_fix\": \"Cần dùng danh động từ (Gerund) làm chủ ngữ: 'Studying this major...'\"}, {\"span_error\": \"do this job will be stable\", \"category\": \"Fluency/Style\", \"severity\": \"Major\", \"hint_to_fix\": \"Cần dùng danh động từ: 'Doing this job...'\"}, {\"span_error\": \"get marrage with this person\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Sai chính tả và cấu trúc. Dùng 'marrying this person' hoặc 'getting married to this person'.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 60, \"fluency_score\": 40, \"major_count\": 3, \"minor_count\": 0, \"summary\": \"Người học đã hiểu nghĩa của câu nhưng chưa nắm vững cấu trúc ngữ pháp về danh động từ (Gerund) làm chủ ngữ và cách dùng từ 'marriage/marry'.\"}",
+      "native_polish": "Studying this major will be stable, doing this job will be stable, and marrying this person will be stable.",
+      "reference_translation": "Studying this major will be stable, working in this field will be stable, and marrying this person will be stable.",
+      "target_sentence": "Học ngành này sẽ ổn định, làm nghề này sẽ ổn định, lấy người này sẽ ổn định.",
+      "created_at": "2026-12-25T09:39:47.275303+00:00"
+    },
+    {
+      "id": 60,
+      "lesson_id": 8,
+      "round": 2,
+      "user_translation": "But there's no thing called sustanable stability.\n",
+      "mqm_errors_json": "[{\"span_error\": \"no thing\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Cụm từ 'no such thing' là cách diễn đạt tự nhiên hơn trong tiếng Anh.\"}, {\"span_error\": \"sustanable\", \"category\": \"Accuracy\", \"severity\": \"Minor\", \"hint_to_fix\": \"Lỗi chính tả: 'sustainable'.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 90, \"fluency_score\": 85, \"major_count\": 0, \"minor_count\": 2, \"summary\": \"Bản dịch đã cải thiện đáng kể về cấu trúc, tuy nhiên cần chú ý lỗi chính tả và cách diễn đạt tự nhiên hơn.\"}",
+      "native_polish": "However, there is no such thing as sustainable stability.",
+      "reference_translation": "However, there is no such thing as sustainable stability.",
+      "target_sentence": "Ấy nhưng không hề tồn tại cái gọi là ổn định bền vững.",
+      "created_at": "2026-12-25T09:41:36.488784+00:00"
+    },
+    {
+      "id": 61,
+      "lesson_id": 9,
+      "round": 2,
+      "user_translation": "Take information technology as a example, it used to be a top choice of students.",
+      "mqm_errors_json": "[{\"span_error\": \"as a example\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Sử dụng 'an' trước danh từ bắt đầu bằng nguyên âm.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 95, \"fluency_score\": 90, \"major_count\": 0, \"minor_count\": 1, \"summary\": \"Bản dịch đã cải thiện đáng kể, truyền tải đúng nghĩa. Chỉ còn lỗi ngữ pháp nhỏ về mạo từ.\"}",
+      "native_polish": "Take information technology as an example; it used to be a top choice for many students.",
+      "reference_translation": "For instance, the information technology sector used to be a top choice for many students.",
+      "target_sentence": "Chẳng hạn như ngành công nghệ thông tin từng là lựa chọn hàng đầu của nhiều bạn học sinh.",
+      "created_at": "2026-12-28T09:50:12.625127+00:00"
+    },
+    {
+      "id": 62,
+      "lesson_id": 9,
+      "round": 2,
+      "user_translation": "But with the large of large annual graduated students each year, job marketplace become bảo hòa lead to difficulty of looking for suitable position of young mans , sometimes have to accept to work contrast sector",
+      "mqm_errors_json": "[{\"span_error\": \"large of large annual graduated students\", \"category\": \"Fluency/Style\", \"severity\": \"Major\", \"hint_to_fix\": \"Cấu trúc này sai ngữ pháp. Nên dùng 'the large number of students graduating each year'.\"}, {\"span_error\": \"job marketplace become bảo hòa\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Từ 'bảo hòa' cần được dịch sang tiếng Anh là 'saturated'.\"}, {\"span_error\": \"young mans\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Số nhiều của 'man' là 'men'.\"}, {\"span_error\": \"work contrast sector\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Cụm từ đúng là 'work in a field unrelated to their major' hoặc 'work outside their field'.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 40, \"fluency_score\": 30, \"major_count\": 3, \"minor_count\": 1, \"summary\": \"Bản dịch vẫn còn nhiều lỗi ngữ pháp cơ bản và sử dụng từ ngữ chưa tự nhiên. Bạn cần chú ý cấu trúc câu và cách dùng từ chuyên ngành.\"}",
+      "native_polish": "However, with the large number of students graduating each year, the job market has become saturated, making it difficult for many young people to find suitable positions, sometimes forcing them to accept jobs outside their field of study.",
+      "reference_translation": "However, with the sheer number of graduates each year, the job market has become saturated, leaving many young people struggling to find suitable positions and sometimes forcing them to accept work unrelated to their field.",
+      "target_sentence": "Thế nhưng với số lượng sinh viên ra trường mỗi năm quá lớn, thị trường lao động trở nên bão hòa khiến nhiều bạn trẻ chật vật tìm kiếm một vị trí phù hợp, đôi khi phải chấp nhận việc làm trái ngành.",
+      "created_at": "2026-12-28T09:54:34.770962+00:00"
+    },
+    {
+      "id": 63,
+      "lesson_id": 9,
+      "round": 2,
+      "user_translation": "Accountant used to be seen as a golden job because of stability.",
+      "mqm_errors_json": "[{\"span_error\": \"Accountant\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Nên dùng danh từ chỉ nghề nghiệp (Accounting) hoặc thêm mạo từ (An accountant) để câu tự nhiên hơn.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 95, \"fluency_score\": 85, \"major_count\": 0, \"minor_count\": 1, \"summary\": \"Bản dịch đã cải thiện đáng kể, truyền tải đúng nghĩa gốc. Chỉ cần điều chỉnh nhỏ về ngữ pháp để câu hoàn thiện hơn.\"}",
+      "native_polish": "Accounting used to be considered a golden job because of its stability.",
+      "reference_translation": "The accounting profession was once considered a golden job due to its stability.",
+      "target_sentence": "Nghề kế toán cũng từng được coi là công việc vàng vì sự ổn định.",
+      "created_at": "2026-12-29T04:05:06.890954+00:00"
+    },
+    {
+      "id": 64,
+      "lesson_id": 9,
+      "round": 2,
+      "user_translation": "But now be facing risk of being changed by automation accounting application and AI technology.",
+      "mqm_errors_json": "[{\"span_error\": \"be facing\", \"category\": \"Fluency/Style\", \"severity\": \"Major\", \"hint_to_fix\": \"Cần chia động từ theo chủ ngữ (ví dụ: 'is facing' hoặc 'they are facing').\"}, {\"span_error\": \"changed\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Trong ngữ cảnh này, 'thay thế' nên dịch là 'replaced', không phải 'changed'.\"}, {\"span_error\": \"automation accounting application\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Nên dùng tính từ 'automated' thay vì danh từ 'automation', và số nhiều 'applications' sẽ tự nhiên hơn.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 60, \"fluency_score\": 50, \"major_count\": 2, \"minor_count\": 1, \"summary\": \"Bản dịch đã cải thiện về mặt từ vựng nhưng vẫn mắc lỗi ngữ pháp cơ bản về chia động từ và lựa chọn từ ngữ chưa chính xác (changed vs replaced).\"}",
+      "native_polish": "But now, it is facing the risk of being replaced by automated accounting software and AI technology.",
+      "reference_translation": "However, it is now facing the risk of being replaced by automated accounting software and AI technology.",
+      "target_sentence": "Nhưng giờ đây đang phải đối mặt với nguy cơ bị thay thế bởi các phần mềm kế toán tự động và công nghệ AI.",
+      "created_at": "2026-12-29T04:07:59.315778+00:00"
+    },
+    {
+      "id": 65,
+      "lesson_id": 9,
+      "round": 2,
+      "user_translation": "And with many people, graduate and apply for a job in goverment and get married, born children that is family sustainable\n",
+      "mqm_errors_json": "[{\"span_error\": \"graduate\", \"category\": \"Fluency/Style\", \"severity\": \"Minor\", \"hint_to_fix\": \"Cần chia động từ hoặc dùng danh động từ (graduating) để phù hợp với cấu trúc câu.\"}, {\"span_error\": \"goverment\", \"category\": \"Accuracy\", \"severity\": \"Minor\", \"hint_to_fix\": \"Sai chính tả: government.\"}, {\"span_error\": \"born children\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Sai cụm từ: nên dùng 'have children' hoặc 'give birth to children'.\"}, {\"span_error\": \"family sustainable\", \"category\": \"Accuracy\", \"severity\": \"Major\", \"hint_to_fix\": \"Cụm từ này không tự nhiên, nên dùng 'settled down' hoặc 'have a stable family life'.\"}]",
+      "score_summary_json": "{\"accuracy_score\": 50, \"fluency_score\": 40, \"major_count\": 2, \"minor_count\": 2, \"summary\": \"Người học đã cố gắng chuyển ngữ nhưng câu vẫn còn nhiều lỗi ngữ pháp cơ bản và cách dùng từ chưa tự nhiên, đặc biệt là cụm 'yên bề gia thất'.\"}",
+      "native_polish": "For many people, graduating, getting a government job, getting married, and having children is considered 'settling down'—that is what they call stability.",
+      "reference_translation": "For many, graduating, landing a government job, getting married, and having children is considered 'settling down'—that is what they call stability.",
+      "target_sentence": "Rồi với nhiều người ra trường xin được một công việc trong nhà nước rồi lấy chồng sinh con đã là yên bề gia thất ấy là ổn định rồi.",
+      "created_at": "2026-12-29T04:11:26.868755+00:00"
     }
   ],
   "flashcards": [],
@@ -1221,6 +1437,48 @@
       "study_date": "2026-12-21",
       "actions_count": 1,
       "updated_at": "2026-12-21T07:00:00+00:00"
+    },
+    {
+      "user_id": "local-admin",
+      "study_date": "2026-12-22",
+      "actions_count": 1,
+      "updated_at": "2026-12-22T08:30:27.511522+00:00"
+    },
+    {
+      "user_id": "local-admin",
+      "study_date": "2026-12-23",
+      "actions_count": 3,
+      "updated_at": "2026-12-23T09:47:10.067340+00:00"
+    },
+    {
+      "user_id": "local-admin",
+      "study_date": "2026-12-24",
+      "actions_count": 7,
+      "updated_at": "2026-12-24T09:53:43.478349+00:00"
+    },
+    {
+      "user_id": "local-admin",
+      "study_date": "2026-12-25",
+      "actions_count": 14,
+      "updated_at": "2026-12-25T09:57:15.487696+00:00"
+    },
+    {
+      "user_id": "local-admin",
+      "study_date": "2026-12-28",
+      "actions_count": 2,
+      "updated_at": "2026-12-28T09:54:34.771367+00:00"
+    },
+    {
+      "user_id": "local-admin",
+      "study_date": "2026-12-29",
+      "actions_count": 3,
+      "updated_at": "2026-12-29T04:11:26.869325+00:00"
+    },
+    {
+      "user_id": "local-admin",
+      "study_date": "2026-12-31",
+      "actions_count": 1,
+      "updated_at": "2026-12-31T04:20:26.284148+00:00"
     }
   ]
 }

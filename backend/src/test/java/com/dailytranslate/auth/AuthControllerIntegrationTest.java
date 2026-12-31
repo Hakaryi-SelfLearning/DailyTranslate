@@ -94,11 +94,11 @@ class AuthControllerIntegrationTest {
         MvcResult streakRes = mvc.perform(get("/api/streak").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andReturn();
-        assertThat(mapper.readTree(streakRes.getResponse().getContentAsString()).get("total_days").asInt()).isGreaterThanOrEqualTo(10);
+        assertThat(mapper.readTree(streakRes.getResponse().getContentAsString()).get("total_days").asInt()).isGreaterThanOrEqualTo(20);
 
         MvcResult analyticsRes = mvc.perform(get("/api/analytics").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andReturn();
-        assertThat(mapper.readTree(analyticsRes.getResponse().getContentAsString()).get("total_attempts").asInt()).isGreaterThanOrEqualTo(40);
+        assertThat(mapper.readTree(analyticsRes.getResponse().getContentAsString()).get("total_attempts").asInt()).isGreaterThanOrEqualTo(60);
     }
 }
