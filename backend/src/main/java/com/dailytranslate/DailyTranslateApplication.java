@@ -1,7 +1,7 @@
 package com.dailytranslate;
 
-import com.dailytranslate.config.DatabaseInitializer;
-import com.dailytranslate.service.AuthService;
+import com.dailytranslate.auth.service.AuthService;
+import com.dailytranslate.common.config.DatabaseInitializer;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

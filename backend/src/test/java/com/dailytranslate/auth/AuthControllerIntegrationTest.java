@@ -1,0 +1,75 @@
+package com.dailytranslate.auth;
+
+import com.dailytranslate.auth.service.AuthService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class AuthControllerIntegrationTest {
+
+    static Path tempDb;
+
+    @DynamicPropertySource
+    static void overrideProps(DynamicPropertyRegistry registry) throws Exception {
+        tempDb = Files.createTempFile("dt-auth-test-", ".db");
+        registry.add("dailytranslate.db-path", () -> tempDb.toAbsolutePath().toString());
+    }
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    ObjectMapper mapper;
+
+    @Autowired
+    AuthService authService;
+
+    @Test
+    void localAuthAndInvalidEmailMapping() throws Exception {
+        authService.upsertLocalUser("test-java-u1", "javatest", "Secret#2026!", "Java Learner", "java@test.local", "user");
+
+        MvcResult login = mvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"javatest\",\"password\":\"Secret#2026!\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.id").value("test-java-u1"))
+                .andReturn();
+        String token = mapper.readTree(login.getResponse().getContentAsString()).get("access_token").asText();
+
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.id").value("test-java-u1"));
+
+        String mapped = authService.mapSupabaseError(400, "{\"msg\":\"Email address \\\"a@example.com\\\" is invalid\"}");
+        assertThat(mapped.toLowerCase()).contains("không hợp lệ");
+    }
+
+    @Test
+    void bootstrapAdminFromEnvCreatesAndIsIdempotent() {
+        assertThat(authService.bootstrapAdminFromEnv("local-admin", "admin", "", "admin@dailytranslate.local", "Admin")).isFalse();
+        assertThat(authService.bootstrapAdminFromEnv("local-admin", "admin", "RenderAdmin#2026!", "admin@dailytranslate.local", "Admin")).isTrue();
+        assertThat(authService.bootstrapAdminFromEnv("local-admin", "admin", "RenderAdmin#2026!", "admin@dailytranslate.local", "Admin")).isTrue();
+
+        var session = authService.loginLocal("admin", "RenderAdmin#2026!");
+        assertThat(session).isNotNull();
+        assertThat(session.get("access_token").toString()).startsWith(AuthService.LOCAL_TOKEN_PREFIX);
+    }
+}
