@@ -65,10 +65,34 @@ const STUDIOS: StudioCard[] = [
   {
     tab: "flashcards",
     icon: "style",
-    title: "Thẻ Nhớ Anki FSRS & Cloud",
-    desc: "Tự động lưu collocation sau mỗi bài dịch, gom nhóm theo chủ đề và đồng bộ lên Anki FSRS & Supabase.",
+    title: "Thẻ Nhớ Anki FSRS & Từ Đã Biết",
+    desc: "Tự động lưu collocation, lọc bỏ từ đã biết khi gợi ý và đồng bộ hai chiều lên Anki FSRS & Supabase.",
     tint: "bg-rose-500/12 dark:bg-rose-400/15",
     iconColor: "text-rose-700 dark:text-rose-300",
+  },
+  {
+    tab: "translate",
+    icon: "g_translate",
+    title: "Dịch Nhanh Việt ↔ Anh",
+    desc: "Dịch hai chiều tức thì theo giọng điệu, phân tích cấu trúc & collocation theo ngữ cảnh rồi lưu thẳng vào kho thẻ nhớ.",
+    tint: "bg-indigo-500/12 dark:bg-indigo-400/15",
+    iconColor: "text-indigo-700 dark:text-indigo-300",
+  },
+  {
+    tab: "library",
+    icon: "library_books",
+    title: "Kho Bài Học & Tự Động Nạp RSS",
+    desc: "Quản lý bài học ~150 từ, tự chia đoạn từ văn bản của bạn hoặc tự động nạp bài mới mỗi ngày từ nguồn báo & podcast RSS.",
+    tint: "bg-orange-500/12 dark:bg-orange-400/15",
+    iconColor: "text-orange-700 dark:text-orange-300",
+  },
+  {
+    tab: "analytics",
+    icon: "bar_chart",
+    title: "Thống Kê, Bản Đồ Lỗi & Drill",
+    desc: "Biểu đồ Accuracy/Fluency, AI gom nhóm lỗi lặp lại, sinh bài Drill vá lỗ hổng và nhắc Dịch lại có độ trễ (3–7–21 ngày).",
+    tint: "bg-violet-500/12 dark:bg-violet-400/15",
+    iconColor: "text-violet-700 dark:text-violet-300",
   },
 ];
 
@@ -228,7 +252,7 @@ export function HomePage({
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                     workspaces
                   </span>
-                  6 Phòng Học
+                  9 Phòng &amp; Công Cụ
                 </span>
               </div>
 
@@ -245,7 +269,7 @@ export function HomePage({
                 <strong className="text-light-on-surface dark:text-dark-on-surface">
                   D2R (Draft → Diagnose → Revise → Reflect)
                 </strong>{" "}
-                cùng phản hồi chuẩn học thuật AI MQM và kho 6 phòng luyện phản xạ.
+                cùng phản hồi chuẩn học thuật AI MQM và hệ sinh thái 9 phòng học &amp; công cụ luyện phản xạ.
               </p>
 
               <div className="flex flex-wrap items-center gap-3.5 pt-2">
@@ -412,13 +436,13 @@ export function HomePage({
               className="text-center max-w-2xl mx-auto mb-14 space-y-3"
             >
               <span className="inline-block px-3 py-1 rounded-full bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary font-label text-label-sm">
-                HỆ SINH THÁI 6 PHÒNG HỌC
+                HỆ SINH THÁI TOÀN DIỆN
               </span>
               <h2 className="font-display text-headline-lg-mobile sm:text-headline-lg text-light-on-surface dark:text-dark-on-surface">
                 Từ bài dịch 150 từ đến phản xạ Nghe – Nói – Đọc – Viết
               </h2>
               <p className="font-body text-body-lg text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Mọi từ vựng và cấu trúc bạn vừa dịch đều được liên kết tự động qua 6 phòng luyện tập chuyên sâu.
+                Mọi từ vựng và cấu trúc bạn vừa dịch đều được liên kết tự động qua 9 phòng học và công cụ chuyên sâu.
               </p>
             </motion.div>
 
@@ -470,58 +494,71 @@ export function HomePage({
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.2 }}
               transition={{ duration: 0.5 }}
-              className="mt-10 rounded-2xl bg-dark-tertiary/15 dark:bg-dark-tertiary/10 border border-dark-tertiary/40 p-6 flex flex-col lg:flex-row items-center justify-between gap-6"
+              className="mt-10"
             >
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-dark-tertiary text-dark-on-tertiary flex items-center justify-center shrink-0 shadow-sm">
-                  <span className="material-symbols-outlined text-[26px]" aria-hidden="true">
-                    emoji_events
+              <Tilt3DCard
+                maxTilt={5}
+                onClick={() => onEnterApp("profile")}
+                ariaLabel="Mở Hồ Sơ Thành Tựu, XP và Huy Hiệu"
+                className="rounded-2xl bg-dark-tertiary/15 dark:bg-dark-tertiary/10 border border-dark-tertiary/40 hover:border-dark-tertiary/80 transition-colors p-6 flex flex-col lg:flex-row items-center justify-between gap-6 shadow-sm hover:shadow-lg"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 rounded-full bg-dark-tertiary text-dark-on-tertiary flex items-center justify-center shrink-0 shadow-sm">
+                    <span className="material-symbols-outlined text-[26px]" aria-hidden="true">
+                      emoji_events
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="font-display text-title-lg font-bold text-light-on-surface dark:text-dark-on-surface">
+                      Hồ Sơ Thành Tựu, XP, Huy Hiệu &amp; Chuỗi Ngày Học
+                    </h3>
+                    <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Tích lũy kinh nghiệm mỗi ngày, mở khóa 14 huy hiệu độc quyền và giữ lửa chuỗi ngày học bền vững.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-center lg:justify-end gap-5 shrink-0">
+                  <div className="w-40">
+                    <div className="flex justify-between font-label text-label-sm mb-1">
+                      <span>Level 7</span>
+                      <span className="text-light-tertiary dark:text-dark-tertiary font-bold">
+                        1,450 XP
+                      </span>
+                    </div>
+                    <div className="w-full h-2.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest overflow-hidden">
+                      <motion.div
+                        initial={prefersReducedMotion ? false : { width: 0 }}
+                        whileInView={{ width: "75%" }}
+                        viewport={{ once: true }}
+                        transition={{ duration: 0.8, ease: "easeOut" }}
+                        className="h-full rounded-full bg-dark-tertiary"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {["T2", "T3", "T4", "T5", "T6"].map((day, idx) => (
+                      <span
+                        key={day}
+                        className={`w-7 h-7 rounded-md font-label text-label-sm flex items-center justify-center ${
+                          idx < 3
+                            ? "bg-dark-tertiary text-dark-on-tertiary"
+                            : idx === 3
+                              ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                              : "bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant/50 dark:border-dark-outline-variant/50"
+                        }`}
+                      >
+                        {day}
+                      </span>
+                    ))}
+                  </div>
+                  <span className="inline-flex items-center gap-1 font-label text-label-lg text-light-tertiary dark:text-dark-tertiary">
+                    <span>Mở Hồ Sơ</span>
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      arrow_forward
+                    </span>
                   </span>
                 </div>
-                <div>
-                  <h3 className="font-display text-title-lg font-bold text-light-on-surface dark:text-dark-on-surface">
-                    Hồ Sơ Thành Tựu, XP, Huy Hiệu &amp; Chuỗi Ngày Học
-                  </h3>
-                  <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Tích lũy kinh nghiệm mỗi ngày, mở khóa 14 huy hiệu độc quyền và giữ lửa chuỗi ngày học bền vững.
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-5 shrink-0">
-                <div className="w-40">
-                  <div className="flex justify-between font-label text-label-sm mb-1">
-                    <span>Level 7</span>
-                    <span className="text-light-tertiary dark:text-dark-tertiary font-bold">
-                      1,450 XP
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest overflow-hidden">
-                    <motion.div
-                      initial={prefersReducedMotion ? false : { width: 0 }}
-                      whileInView={{ width: "75%" }}
-                      viewport={{ once: true }}
-                      transition={{ duration: 0.8, ease: "easeOut" }}
-                      className="h-full rounded-full bg-dark-tertiary"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {["T2", "T3", "T4", "T5", "T6"].map((day, idx) => (
-                    <span
-                      key={day}
-                      className={`w-7 h-7 rounded-md font-label text-label-sm flex items-center justify-center ${
-                        idx < 3
-                          ? "bg-dark-tertiary text-dark-on-tertiary"
-                          : idx === 3
-                            ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
-                            : "bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant/50 dark:border-dark-outline-variant/50"
-                      }`}
-                    >
-                      {day}
-                    </span>
-                  ))}
-                </div>
-              </div>
+              </Tilt3DCard>
             </motion.div>
           </div>
         </section>
@@ -612,26 +649,45 @@ export function HomePage({
                 Sẵn sàng nâng cấp tiếng Anh chủ động ngay hôm nay?
               </h2>
               <p className="relative font-body text-body-lg opacity-90 max-w-2xl mx-auto">
-                Mở khóa không gian luyện dịch D2R cá nhân hóa, 6 phòng học tương tác và hệ thống thẻ nhớ Anki FSRS đồng bộ mọi thiết bị.
+                Mở khóa không gian luyện dịch D2R cá nhân hóa, 9 phòng học &amp; công cụ tương tác, tìm nhanh{" "}
+                <kbd className="px-1.5 py-0.5 rounded bg-white/15 border border-white/25 font-mono text-sm">
+                  ⌘K
+                </kbd>
+                , nhạc nền tập trung và đồng bộ Anki FSRS trên mọi thiết bị.
               </p>
               <div className="relative flex flex-wrap justify-center gap-4 pt-2">
-                <button
-                  type="button"
-                  onClick={onOpenAuth}
-                  className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-white text-light-primary font-label text-label-lg hover:bg-dark-primary/20 hover:text-white border border-transparent hover:border-white/30 transition-colors active:scale-95"
-                >
-                  <span>Đăng nhập &amp; Bắt đầu</span>
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                    arrow_forward
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onEnterApp("workspace")}
-                  className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl border border-white/35 text-white font-label text-label-lg hover:bg-white/10 transition-colors active:scale-95"
-                >
-                  <span>Học thử miễn phí</span>
-                </button>
+                {isLoggedIn ? (
+                  <button
+                    type="button"
+                    onClick={() => onEnterApp("workspace")}
+                    className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-white text-light-primary font-label text-label-lg hover:bg-dark-primary/20 hover:text-white border border-transparent hover:border-white/30 transition-colors active:scale-95"
+                  >
+                    <span>Vào không gian học tập</span>
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      arrow_forward
+                    </span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onOpenAuth}
+                      className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-white text-light-primary font-label text-label-lg hover:bg-dark-primary/20 hover:text-white border border-transparent hover:border-white/30 transition-colors active:scale-95"
+                    >
+                      <span>Đăng nhập &amp; Bắt đầu</span>
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        arrow_forward
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onEnterApp("workspace")}
+                      className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl border border-white/35 text-white font-label text-label-lg hover:bg-white/10 transition-colors active:scale-95"
+                    >
+                      <span>Học thử miễn phí</span>
+                    </button>
+                  </>
+                )}
               </div>
             </motion.div>
           </div>
