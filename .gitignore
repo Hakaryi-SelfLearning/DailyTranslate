@@ -39,3 +39,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Local AI agent rules & skills
+AGENTS.md
+.agents/
